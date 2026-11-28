@@ -7,6 +7,7 @@ const PENDING_KEY = 'import-payload';
 /** Known RecordStore names used by bolac109.jar (plus generic fallbacks). */
 const KNOWN_RMS_NAMES = [
   'BLTSUnlock',
+  'BLTSCustomMaps',
   'BoLacMusic',
   'BLTSCheatPrefs',
   'BLTSCheatSlot1',
@@ -30,7 +31,7 @@ const KNOWN_RMS_NAMES = [
 ];
 
 export type PendingImport =
-  | { kind: 'json'; bundle: SaveFileBundle }
+  | { kind: 'json'; bundle: SaveFileBundle; replaceAll?: boolean }
   | { kind: 'zip'; bytes: ArrayBuffer };
 
 function openPendingDb(): Promise<IDBDatabase> {

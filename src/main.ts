@@ -2,8 +2,14 @@ import './styles.css';
 import { buildCodeLookup, loadKeyBindings } from './controls/keymap';
 import { attachCanvasTouch, attachVirtualKeypad } from './controls/touchInput';
 import { J2meRuntime } from './emulator/j2meRuntime';
+import {
+  createProfileAndSwitch,
+  ensureDefaultProfile,
+  saveActiveProfileSnapshot,
+  switchToProfile,
+} from './emulator/profileManager';
 import { exportSaveBundle, queuePendingImport } from './emulator/saveManager';
-import type { J2meAction, KeyBindings, ScreenRatioMode } from './types';
+import type { J2meAction, KeyBindings, LocalProfileSummary, ScreenRatioMode } from './types';
 import { createKeymapModal, createSettingsModal, renderModGuideModal } from './ui/modals';
 
 const RATIO_STORAGE_KEY = 'bolac.screenRatio.v1';
@@ -280,12 +286,16 @@ const toggleMute = () => {
   muteBtn.textContent = muted ? '🔇' : '🔊';
 };
 
+let activeProfileId = 'default';
+let localProfiles: LocalProfileSummary[] = [{ id: 'default', name: 'Mặc định', updatedAt: '', recordCount: 0 }];
+
 const doExportSave = async () => {
   const appId = runtime.getAppId();
   if (!appId) {
     showToast('Game chưa khởi động xong.');
     return;
   }
+  await saveActiveProfileSnapshot(appId);
   const bundle = await exportSaveBundle(appId);
   const count = Object.keys(bundle.records).length;
   const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
@@ -295,7 +305,7 @@ const doExportSave = async () => {
   a.download = `bolac109-save-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast(count > 0 ? `Đã xuất ${count} bản ghi save từ IndexedDB!` : 'Đã xuất file save (chưa có dữ liệu chơi).');
+  showToast(count > 0 ? `Đã xuất ${count} bản ghi save & map từ IndexedDB!` : 'Đã xuất file save (chưa có dữ liệu chơi).');
 };
 
 const settingsModal = createSettingsModal(document.getElementById('settings-modal')!, {
@@ -303,6 +313,8 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
   getTouchToKey: () => touchToKey,
   getOpacity: () => padOpacity,
   getMuted: () => muted,
+  getProfiles: () => localProfiles,
+  getActiveProfileId: () => activeProfileId,
   onRatioChange: (nextRatio) => {
     if (nextRatio === screenRatio) return;
     localStorage.setItem(RATIO_STORAGE_KEY, nextRatio);
@@ -338,6 +350,34 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
     importInput.value = '';
     importInput.click();
   },
+  onSwitchProfile: (targetId) => {
+    void (async () => {
+      try {
+        await switchToProfile(targetId, runtime.getAppId());
+        showToast('Đang chuyển tài khoản & nạp save...');
+        setTimeout(() => location.reload(), 300);
+      } catch (err: any) {
+        showToast(err?.message || 'Lỗi chuyển tài khoản.');
+      }
+    })();
+  },
+  onCreateProfile: (name) => {
+    void (async () => {
+      try {
+        await createProfileAndSwitch(name, runtime.getAppId());
+        showToast(`Đã tạo tài khoản "${name}", đang tải...`);
+        setTimeout(() => location.reload(), 300);
+      } catch (err: any) {
+        showToast(err?.message || 'Không tạo được tài khoản.');
+      }
+    })();
+  },
+});
+
+void ensureDefaultProfile().then((res) => {
+  activeProfileId = res.activeId;
+  localProfiles = res.profiles;
+  settingsModal.refresh();
 });
 
 // PC Keyboard listener

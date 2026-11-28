@@ -4,7 +4,7 @@ import {
   formatKeyCode,
   saveKeyBindings,
 } from '../controls/keymap';
-import type { J2meAction, KeyBindings } from '../types';
+import type { J2meAction, KeyBindings, LocalProfileSummary } from '../types';
 
 export interface KeymapModalController {
   open: () => void;
@@ -226,6 +226,8 @@ export interface SettingsModalOptions {
   getTouchToKey: () => boolean;
   getOpacity: () => number;
   getMuted: () => boolean;
+  getProfiles: () => LocalProfileSummary[];
+  getActiveProfileId: () => string;
   onRatioChange: (ratio: '240x320' | '320x240') => void;
   onFullscreen: () => void;
   onToggleTouchToKey: () => void;
@@ -235,6 +237,8 @@ export interface SettingsModalOptions {
   onOpenKeymap: () => void;
   onExportSave: () => void;
   onImportSave: () => void;
+  onSwitchProfile: (id: string) => void;
+  onCreateProfile: (name: string) => void;
 }
 
 export function createSettingsModal(
@@ -248,6 +252,16 @@ export function createSettingsModal(
     const touchKey = opts.getTouchToKey();
     const opacityPct = Math.round(opts.getOpacity() * 100);
     const muted = opts.getMuted();
+    const profiles = opts.getProfiles();
+    const activeId = opts.getActiveProfileId();
+    const profileOptions = profiles
+      .map(
+        (p) =>
+          `<option value="${p.id}" ${p.id === activeId ? 'selected' : ''}>${p.name}${
+            p.recordCount > 0 ? ` (${p.recordCount} file)` : ''
+          }</option>`
+      )
+      .join('');
 
     container.innerHTML = `
       <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-label="Cài đặt">
@@ -289,11 +303,20 @@ export function createSettingsModal(
             </div>
           </div>
 
+          <div class="setting-block">
+            <div class="setting-label">👤 Tài khoản cục bộ (Lưu tiến trình & Bản đồ)</div>
+            <div class="profile-row">
+              <select id="profile-select" class="profile-select" aria-label="Chọn tài khoản">${profileOptions}</select>
+              <button type="button" class="tb-btn pill" data-create-profile>+ Tạo tài khoản</button>
+            </div>
+            <div class="profile-note">Mỗi tài khoản lưu riêng save game & danh sách bản đồ tự tạo (<code>BLTSCustomMaps</code>) trong IndexedDB. Dùng Export/Import để chuyển sang thiết bị khác.</div>
+          </div>
+
           <div class="setting-block" style="margin-bottom:0;">
-            <div class="setting-label">Dữ liệu Save Game (IndexedDB)</div>
+            <div class="setting-label">Sao lưu Save & Bản đồ tự tạo (IndexedDB)</div>
             <div class="setting-row-btns">
-              <button type="button" class="tb-btn pill" data-do-export>💾 Export Save</button>
-              <button type="button" class="tb-btn pill" data-do-import>📂 Import Save</button>
+              <button type="button" class="tb-btn pill" data-do-export>💾 Export Save & Map</button>
+              <button type="button" class="tb-btn pill" data-do-import>📂 Import Save & Map</button>
             </div>
           </div>
         </div>
@@ -309,6 +332,11 @@ export function createSettingsModal(
       const pct = Number(slider.value);
       if (valEl) valEl.textContent = `${pct}%`;
       opts.onOpacityChange(pct / 100);
+    });
+
+    const profileSel = container.querySelector<HTMLSelectElement>('#profile-select');
+    profileSel?.addEventListener('change', () => {
+      if (profileSel.value) opts.onSwitchProfile(profileSel.value);
     });
   };
 
@@ -354,6 +382,11 @@ export function createSettingsModal(
     }
     if (target.closest('[data-do-import]')) {
       opts.onImportSave();
+      return;
+    }
+    if (target.closest('[data-create-profile]')) {
+      const name = window.prompt('Nhập tên tài khoản mới (ví dụ: Bao, Khach):');
+      if (name && name.trim()) opts.onCreateProfile(name.trim());
     }
   });
 

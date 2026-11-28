@@ -30,6 +30,13 @@ export interface SaveFileBundle {
   records: Record<string, string>; // filename -> base64
 }
 
+export interface LocalProfileSummary {
+  id: string;
+  name: string;
+  updatedAt: string;
+  recordCount: number;
+}
+
 export interface EmulatorStatus {
   phase: 'booting' | 'loading-cheerpj' | 'loading-jar' | 'running' | 'error';
   message: string;

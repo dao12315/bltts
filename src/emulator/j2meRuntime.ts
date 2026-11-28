@@ -311,13 +311,30 @@ export class J2meRuntime {
           } else if (pending.kind === 'json') {
             const Files = await lib.java.nio.file.Files;
             const Paths = await lib.java.nio.file.Paths;
+            const FileCls = await lib.java.io.File;
             const targetAppId = pending.bundle.appId;
-            const rmsDir = await Paths.get(`/files/${targetAppId}/rms`);
+            const rmsPathStr = `/files/${targetAppId}/rms`;
+            if (pending.replaceAll) {
+              try {
+                const rmsDirFile = await new FileCls(rmsPathStr);
+                const list = await rmsDirFile.listFiles();
+                if (list) {
+                  const len: number = list.length;
+                  for (let i = 0; i < len; i++) {
+                    const entry = list[i];
+                    if (entry) await entry.delete();
+                  }
+                }
+              } catch {
+                // Ignore cleanup failure if dir doesn't exist yet
+              }
+            }
+            const rmsDir = await Paths.get(rmsPathStr);
             await Files.createDirectories(rmsDir);
             for (const [name, b64] of Object.entries(pending.bundle.records)) {
               if (!name || name.includes('/') || name.includes('..')) continue;
               const bytes = base64ToUint8(b64);
-              const path = await Paths.get(`/files/${targetAppId}/rms/${name}`);
+              const path = await Paths.get(`${rmsPathStr}/${name}`);
               await Files.write(path, new Int8Array(bytes.buffer));
             }
           }
