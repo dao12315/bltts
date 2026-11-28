@@ -41,13 +41,32 @@ const PRELOAD_RESOURCES: Record<string, number[]> = {
 
 async function waitForCheerpJLoader(timeoutMs = 20000): Promise<void> {
   if (typeof window.cheerpjInit === 'function') return;
-  const start = performance.now();
-  while (typeof window.cheerpjInit !== 'function') {
-    if (performance.now() - start > timeoutMs) {
-      throw new Error('Không tải được CheerpJ loader.js từ cjrtnc.leaningtech.com.');
+  await new Promise<void>((resolve, reject) => {
+    const script = document.querySelector<HTMLScriptElement>('script[src*="loader.js"]');
+    const timer = setTimeout(() => {
+      reject(new Error('Không tải được CheerpJ loader.js từ cjrtnc.leaningtech.com.'));
+    }, timeoutMs);
+
+    const check = () => {
+      if (typeof window.cheerpjInit === 'function') {
+        clearTimeout(timer);
+        resolve();
+        return true;
+      }
+      return false;
+    };
+
+    if (script) {
+      script.addEventListener('load', () => {
+        if (!check()) {
+          setTimeout(check, 20);
+        }
+      });
     }
-    await new Promise((r) => setTimeout(r, 40));
-  }
+    const poll = setInterval(() => {
+      if (check()) clearInterval(poll);
+    }, 25);
+  });
 }
 
 export class J2meRuntime {
@@ -81,7 +100,7 @@ export class J2meRuntime {
     if (this.started) return;
     this.started = true;
 
-    const ctx = this.options.canvas.getContext('2d');
+    const ctx = this.options.canvas.getContext('2d', { alpha: false, desynchronized: true });
     if (!ctx) {
       this.options.onStatus({ phase: 'error', message: 'Không khởi tạo được Canvas 2D context.' });
       return;
@@ -251,7 +270,7 @@ export class J2meRuntime {
           Java_pl_zb3_freej2me_bridge_shell_Shell_exit: async () => {
             location.reload();
           },
-          Java_pl_zb3_freej2me_bridge_shell_Shell_sthop: async () => {},
+          Java_pl_zb3_freej2me_bridge_shell_Shell_sthop: async () => { },
           Java_pl_zb3_freej2me_bridge_shell_Shell_say: async (_lib: any, msg: string) => {
             console.log('[FreeJ2ME]', msg);
           },
@@ -270,16 +289,16 @@ export class J2meRuntime {
       const cleanBase = baseHref.replace(/\/$/, '');
       const cheerpjWebRoot = `/app${cleanBase}`;
 
-      const [lib, pending] = await Promise.all([
+      const [lib, pending, existingAppId] = await Promise.all([
         window.cheerpjRunLibrary(`${cheerpjWebRoot}/runtime/freej2me-web.jar`),
         consumePendingImport(),
+        readFirstAppIdFromVfs(),
       ]);
 
       const FreeJ2ME = await lib.org.recompile.freej2me.FreeJ2ME;
 
       // Fast path: if no pending import and using default 240x320 ratio, let Java handle init in 1 single call!
       let launchArgs: string[];
-      const existingAppId = await readFirstAppIdFromVfs();
 
       if (!pending && this.options.screenRatio === '240x320' && !existingAppId) {
         launchArgs = ['jar', `${cheerpjWebRoot}/bolac109.jar`];

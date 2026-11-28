@@ -14,6 +14,9 @@ function j2meRuntimeHeadersPlugin(): Plugin {
 
     if (!url) return;
     const cleanUrl = url.split('?')[0].toLowerCase();
+    if (cleanUrl.startsWith('/runtime/') || cleanUrl === '/bolac109.jar') {
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+    }
     if (cleanUrl.endsWith('.wasm')) {
       res.setHeader('Content-Type', 'application/wasm');
     } else if (cleanUrl.endsWith('.jar')) {

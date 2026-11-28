@@ -4,12 +4,13 @@ import { attachCanvasTouch, attachVirtualKeypad } from './controls/touchInput';
 import { J2meRuntime } from './emulator/j2meRuntime';
 import { exportSaveBundle, queuePendingImport } from './emulator/saveManager';
 import type { J2meAction, KeyBindings, ScreenRatioMode } from './types';
-import { createKeymapModal, renderModGuideModal } from './ui/modals';
+import { createKeymapModal, createSettingsModal, renderModGuideModal } from './ui/modals';
 
 const RATIO_STORAGE_KEY = 'bolac.screenRatio.v1';
 const MUTE_STORAGE_KEY = 'bolac.muted.v1';
 const OPACITY_STORAGE_KEY = 'bolac.padOpacity.v1';
 const TOUCH_KEY_STORAGE_KEY = 'bolac.touchToKey.v1';
+const NUMPAD_STORAGE_KEY = 'bolac.showNumpad.v1';
 
 function loadScreenRatio(): ScreenRatioMode {
   const val = localStorage.getItem(RATIO_STORAGE_KEY);
@@ -32,18 +33,17 @@ const appRoot = document.getElementById('app')!;
 let screenRatio: ScreenRatioMode = loadScreenRatio();
 let muted = loadBool(MUTE_STORAGE_KEY, false);
 let touchToKey = loadBool(TOUCH_KEY_STORAGE_KEY, true);
+let showNumpad = loadBool(NUMPAD_STORAGE_KEY, false);
 let padOpacity = loadOpacity();
 let keyBindings: KeyBindings = loadKeyBindings();
 let codeLookup = buildCodeLookup(keyBindings);
-let hideNumpadMobile = false;
-let compactPadDesktop = false;
 
 appRoot.innerHTML = `
   <header class="topbar">
     <div class="brand">
       <img id="game-icon" class="brand-icon" alt="Game Icon" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" />
       <div class="brand-text">
-        <div id="game-title" class="brand-title">Bộ Lạc Thời Tiền Sử (v1.0.9)</div>
+        <div id="game-title" class="brand-title">Bộ Lạc 1.0.9</div>
         <div class="status-line">
           <span id="status-dot" class="status-dot"></span>
           <span id="status-text">Đang khởi tạo...</span>
@@ -52,51 +52,33 @@ appRoot.innerHTML = `
     </div>
 
     <div class="toolbar-actions">
-      <div class="tool-group" title="Tỷ lệ & Màn hình">
-        <button type="button" class="tb-btn ${screenRatio === '240x320' ? 'active' : ''}" data-ratio="240x320">240×320</button>
-        <button type="button" class="tb-btn ${screenRatio === '320x240' ? 'active' : ''}" data-ratio="320x240">320×240</button>
-        <button type="button" class="tb-btn" id="btn-fullscreen" title="Toàn màn hình">⛶ Full</button>
-      </div>
-
-      <button type="button" class="tb-btn pill ${touchToKey ? 'active' : ''}" id="btn-touch-key" title="Vuốt màn hình = 4 hướng, Chạm = OK">
-        👆 Touch-to-Key: ${touchToKey ? 'Bật' : 'Tắt'}
+      <button type="button" class="tb-btn pill desktop-only" id="btn-mod-quick" title="Hướng dẫn phím Mod">⚡ Mod</button>
+      <button type="button" class="tb-btn pill ${muted ? 'active' : ''}" id="btn-mute" aria-label="Âm thanh">
+        ${muted ? '🔇' : '🔊'}
       </button>
-
-      <button type="button" class="tb-btn pill ${muted ? 'active' : ''}" id="btn-mute">
-        ${muted ? '🔇 Đã tắt tiếng' : '🔊 Âm thanh'}
+      <button type="button" class="tb-btn pill ${showNumpad ? 'active' : ''}" id="btn-toggle-numpad" title="Hiện/ẩn bàn phím số 0-9">
+        123
       </button>
-
-      <button type="button" class="tb-btn pill" id="btn-toggle-numpad" title="Ẩn/hiện bàn phím số">⌨️ Phím số</button>
-      <button type="button" class="tb-btn pill" id="btn-keymap">🎮 Đổi phím</button>
-      <button type="button" class="tb-btn pill" id="btn-mod-guide">⚡ Phím Mod</button>
-
-      <div class="tool-group">
-        <button type="button" class="tb-btn" id="btn-export-save" title="Xuất file save từ IndexedDB">💾 Export</button>
-        <button type="button" class="tb-btn" id="btn-import-save" title="Nhập file save (.json hoặc .zip)">📂 Import</button>
-        <input type="file" id="import-file-input" accept=".json,.zip" hidden />
-      </div>
-
-      <label class="opacity-control" title="Độ mờ nút ảo">
-        <span>Mờ nút</span>
-        <input type="range" id="pad-opacity-slider" min="20" max="100" value="${Math.round(padOpacity * 100)}" />
-      </label>
+      <button type="button" class="tb-btn pill" id="btn-settings" title="Cài đặt, lưu game & phím tắt">
+        ⚙️ <span class="hide-xs">Cài đặt</span>
+      </button>
+      <input type="file" id="import-file-input" accept=".json,.zip" hidden />
     </div>
   </header>
 
   <main class="stage-wrapper" id="stage-wrapper">
-    <section class="handheld-shell" id="handheld-shell">
+    <section class="handheld-shell ${showNumpad ? '' : 'compact-right'}" id="handheld-shell">
       <div class="pad-cluster pad-left" id="pad-left">
-        <span class="cluster-label">Điều hướng & Phím mềm</span>
         <div class="softkeys-row">
           <button type="button" class="vkey vkey-soft" data-action="SOFT_LEFT">L <small>Trái</small></button>
-          <button type="button" class="vkey vkey-soft" data-action="SOFT_RIGHT">R <small>Menu</small></button>
+          <button type="button" class="vkey vkey-soft mobile-only-inline" data-action="SOFT_RIGHT">R <small>Menu</small></button>
         </div>
         <div class="dpad-grid">
           <div class="vkey-spacer"></div>
           <button type="button" class="vkey" data-action="UP" aria-label="Lên">▲</button>
           <div class="vkey-spacer"></div>
           <button type="button" class="vkey" data-action="LEFT" aria-label="Trái">◀</button>
-          <button type="button" class="vkey vkey-ok" data-action="FIRE" aria-label="OK">OK</button>
+          <button type="button" class="vkey vkey-ok-center" data-action="FIRE" aria-label="OK">OK</button>
           <button type="button" class="vkey" data-action="RIGHT" aria-label="Phải">▶</button>
           <div class="vkey-spacer"></div>
           <button type="button" class="vkey" data-action="DOWN" aria-label="Xuống">▼</button>
@@ -114,30 +96,47 @@ appRoot.innerHTML = `
           <div class="loading-title" id="loading-title">Đang nạp J2ME Runtime...</div>
           <div class="loading-bar-track"><div id="loading-bar-fill" class="loading-bar-fill"></div></div>
           <div class="loading-timer" id="loading-timer">0.0s</div>
-          <div class="loading-sub" id="loading-sub">Lần đầu mở trang sẽ tải OpenJDK WebAssembly từ CheerpJ CDN; các lần sau cache trình duyệt sẽ nhanh hơn nhiều.</div>
+          <div class="loading-sub" id="loading-sub">Lần đầu tải JVM WebAssembly từ CheerpJ CDN; các lần sau sẽ nhanh hơn nhiều.</div>
         </div>
       </div>
 
       <div class="pad-cluster pad-right" id="pad-right">
-        <span class="cluster-label">Phím số J2ME</span>
-        <div class="numpad-grid">
-          <button type="button" class="vkey" data-action="NUM_1">1</button>
-          <button type="button" class="vkey" data-action="NUM_2">2 <small>↑</small></button>
-          <button type="button" class="vkey" data-action="NUM_3">3</button>
-          <button type="button" class="vkey" data-action="NUM_4">4 <small>←</small></button>
-          <button type="button" class="vkey" data-action="NUM_5">5 <small>OK</small></button>
-          <button type="button" class="vkey" data-action="NUM_6">6 <small>→</small></button>
-          <button type="button" class="vkey" data-action="NUM_7">7</button>
-          <button type="button" class="vkey" data-action="NUM_8">8 <small>↓</small></button>
-          <button type="button" class="vkey" data-action="NUM_9">9</button>
-          <button type="button" class="vkey" data-action="STAR">*</button>
-          <button type="button" class="vkey" data-action="NUM_0">0 <small>+</small></button>
-          <button type="button" class="vkey" data-action="POUND">#</button>
+        <div class="action-compact-pad">
+          <div class="compact-top-row">
+            <button type="button" class="vkey vkey-soft" data-action="SOFT_RIGHT">R <small>Menu</small></button>
+          </div>
+          <button type="button" class="vkey vkey-ok-big" data-action="FIRE" aria-label="OK / Chọn">OK</button>
+          <div class="compact-sub-row">
+            <button type="button" class="vkey vkey-mini" data-action="STAR">*</button>
+            <button type="button" class="vkey vkey-mini" data-action="POUND">#</button>
+          </div>
+        </div>
+
+        <div class="numpad-full">
+          <div class="softkeys-row desktop-only-grid">
+            <button type="button" class="vkey vkey-soft" data-action="SOFT_RIGHT">R <small>Menu</small></button>
+            <button type="button" class="vkey vkey-soft" data-action="FIRE">OK <small>Chọn</small></button>
+          </div>
+          <div class="numpad-grid">
+            <button type="button" class="vkey" data-action="NUM_1">1</button>
+            <button type="button" class="vkey" data-action="NUM_2">2 <small>↑</small></button>
+            <button type="button" class="vkey" data-action="NUM_3">3</button>
+            <button type="button" class="vkey" data-action="NUM_4">4 <small>←</small></button>
+            <button type="button" class="vkey" data-action="NUM_5">5 <small>OK</small></button>
+            <button type="button" class="vkey" data-action="NUM_6">6 <small>→</small></button>
+            <button type="button" class="vkey" data-action="NUM_7">7</button>
+            <button type="button" class="vkey" data-action="NUM_8">8 <small>↓</small></button>
+            <button type="button" class="vkey" data-action="NUM_9">9</button>
+            <button type="button" class="vkey" data-action="STAR">*</button>
+            <button type="button" class="vkey" data-action="NUM_0">0 <small>+</small></button>
+            <button type="button" class="vkey" data-action="POUND">#</button>
+          </div>
         </div>
       </div>
     </section>
   </main>
 
+  <div id="settings-modal" class="modal-backdrop hidden"></div>
   <div id="keymap-modal" class="modal-backdrop hidden"></div>
   <div id="guide-modal" class="modal-backdrop hidden"></div>
   <div id="toast" class="toast"></div>
@@ -159,13 +158,16 @@ const gameTitleEl = document.getElementById('game-title') as HTMLElement;
 const gameIconEl = document.getElementById('game-icon') as HTMLImageElement;
 const gestureBadge = document.getElementById('gesture-badge') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
+const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
+const numpadBtn = document.getElementById('btn-toggle-numpad') as HTMLButtonElement;
+const importInput = document.getElementById('import-file-input') as HTMLInputElement;
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 function showToast(msg: string): void {
   toastEl.textContent = msg;
   toastEl.classList.add('visible');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 2600);
+  toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 2500);
 }
 
 /**
@@ -180,7 +182,6 @@ function fitCanvasToBezel(): void {
   if (availW <= 0 || availH <= 0) return;
 
   const rawScale = Math.min(availW / cw, availH / ch);
-  // Snap to integer scale on desktop when >= 2x for razor-sharp pixels, else smooth fit
   const scale = rawScale >= 2 && window.innerWidth > 920 ? Math.floor(rawScale) : rawScale;
   canvas.style.width = `${Math.max(1, Math.floor(cw * scale))}px`;
   canvas.style.height = `${Math.max(1, Math.floor(ch * scale))}px`;
@@ -189,7 +190,7 @@ function fitCanvasToBezel(): void {
 const resizeObserver = new ResizeObserver(() => fitCanvasToBezel());
 resizeObserver.observe(canvasHolder);
 window.addEventListener('resize', () => requestAnimationFrame(fitCanvasToBezel));
-window.addEventListener('orientationchange', () => setTimeout(fitCanvasToBezel, 80));
+window.addEventListener('orientationchange', () => setTimeout(fitCanvasToBezel, 90));
 document.addEventListener('fullscreenchange', () => setTimeout(fitCanvasToBezel, 60));
 
 function highlightActiveKeys(active: Set<J2meAction>): void {
@@ -211,7 +212,7 @@ const runtime = new J2meRuntime({
   muted,
   onStatus: (st) => {
     statusDot.className = `status-dot ${st.phase === 'running' ? 'running' : st.phase === 'error' ? 'error' : ''}`;
-    const rmsNote = st.rmsFiles && st.rmsFiles.length > 0 ? ` • Save IDB (${st.rmsFiles.length})` : '';
+    const rmsNote = st.rmsFiles && st.rmsFiles.length > 0 ? ` • IDB(${st.rmsFiles.length})` : '';
     statusText.textContent = `${st.message}${rmsNote}`;
     loadingTitle.textContent = st.message;
     if (typeof st.progress === 'number') {
@@ -232,7 +233,7 @@ const runtime = new J2meRuntime({
     fitCanvasToBezel();
   },
   onTitle: (title) => {
-    gameTitleEl.textContent = `${title} (v1.0.9)`;
+    gameTitleEl.textContent = `${title}`;
   },
   onIcon: (url) => {
     gameIconEl.src = url;
@@ -240,7 +241,6 @@ const runtime = new J2meRuntime({
   onActiveActionsChange: highlightActiveKeys,
 });
 
-// Attach virtual keypad & canvas touch
 attachVirtualKeypad({ root: handheldShell, runtime });
 
 let gestureTimer: ReturnType<typeof setTimeout> | null = null;
@@ -260,7 +260,6 @@ attachCanvasTouch({
   },
 });
 
-// Modals
 const keymapModal = createKeymapModal(
   document.getElementById('keymap-modal')!,
   () => keyBindings,
@@ -272,6 +271,74 @@ const keymapModal = createKeymapModal(
 );
 
 const guideModal = renderModGuideModal(document.getElementById('guide-modal')!);
+
+const toggleMute = () => {
+  muted = !muted;
+  localStorage.setItem(MUTE_STORAGE_KEY, String(muted));
+  runtime.setMuted(muted);
+  muteBtn.classList.toggle('active', muted);
+  muteBtn.textContent = muted ? '🔇' : '🔊';
+};
+
+const doExportSave = async () => {
+  const appId = runtime.getAppId();
+  if (!appId) {
+    showToast('Game chưa khởi động xong.');
+    return;
+  }
+  const bundle = await exportSaveBundle(appId);
+  const count = Object.keys(bundle.records).length;
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `bolac109-save-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(count > 0 ? `Đã xuất ${count} bản ghi save từ IndexedDB!` : 'Đã xuất file save (chưa có dữ liệu chơi).');
+};
+
+const settingsModal = createSettingsModal(document.getElementById('settings-modal')!, {
+  getRatio: () => screenRatio,
+  getTouchToKey: () => touchToKey,
+  getOpacity: () => padOpacity,
+  getMuted: () => muted,
+  onRatioChange: (nextRatio) => {
+    if (nextRatio === screenRatio) return;
+    localStorage.setItem(RATIO_STORAGE_KEY, nextRatio);
+    showToast(`Đang chuyển màn hình sang ${nextRatio}...`);
+    setTimeout(() => location.reload(), 250);
+  },
+  onFullscreen: async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await stageWrapper.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch (err) {
+      console.warn('Fullscreen failed:', err);
+    }
+  },
+  onToggleTouchToKey: () => {
+    touchToKey = !touchToKey;
+    localStorage.setItem(TOUCH_KEY_STORAGE_KEY, String(touchToKey));
+    showToast(touchToKey ? 'Touch-to-Key: Vuốt để di chuyển, chạm để OK' : 'Chạm trực tiếp gửi Pointer J2ME');
+  },
+  onToggleMute: toggleMute,
+  onOpacityChange: (val) => {
+    padOpacity = val;
+    document.documentElement.style.setProperty('--pad-opacity', String(padOpacity));
+    localStorage.setItem(OPACITY_STORAGE_KEY, String(padOpacity));
+  },
+  onOpenModGuide: () => guideModal.open(),
+  onOpenKeymap: () => keymapModal.open(),
+  onExportSave: () => void doExportSave(),
+  onImportSave: () => {
+    importInput.value = '';
+    importInput.click();
+  },
+});
 
 // PC Keyboard listener
 window.addEventListener('keydown', (e) => {
@@ -297,92 +364,22 @@ window.addEventListener('blur', () => {
   runtime.releaseAllForSourcePrefix('kbd:');
 });
 
-// Toolbar buttons
-document.querySelectorAll<HTMLButtonElement>('[data-ratio]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const nextRatio = btn.dataset.ratio as ScreenRatioMode;
-    if (nextRatio === screenRatio) return;
-    localStorage.setItem(RATIO_STORAGE_KEY, nextRatio);
-    showToast(`Đang chuyển màn hình sang ${nextRatio}...`);
-    setTimeout(() => location.reload(), 250);
-  });
-});
-
-document.getElementById('btn-fullscreen')!.addEventListener('click', async () => {
-  try {
-    if (!document.fullscreenElement) {
-      await stageWrapper.requestFullscreen();
-    } else {
-      await document.exitFullscreen();
-    }
-  } catch (err) {
-    console.warn('Fullscreen failed:', err);
-  }
-});
-
-const touchKeyBtn = document.getElementById('btn-touch-key') as HTMLButtonElement;
-touchKeyBtn.addEventListener('click', () => {
-  touchToKey = !touchToKey;
-  localStorage.setItem(TOUCH_KEY_STORAGE_KEY, String(touchToKey));
-  touchKeyBtn.classList.toggle('active', touchToKey);
-  touchKeyBtn.textContent = `👆 Touch-to-Key: ${touchToKey ? 'Bật' : 'Tắt'}`;
-  showToast(touchToKey ? 'Touch-to-Key: Vuốt để di chuyển, chạm để OK' : 'Chạm trực tiếp gửi Pointer J2ME');
-});
-
-const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
+// Topbar quick controls
 muteBtn.addEventListener('click', () => {
-  muted = !muted;
-  localStorage.setItem(MUTE_STORAGE_KEY, String(muted));
-  runtime.setMuted(muted);
-  muteBtn.classList.toggle('active', muted);
-  muteBtn.textContent = muted ? '🔇 Đã tắt tiếng' : '🔊 Âm thanh';
+  toggleMute();
+  settingsModal.refresh();
 });
 
-document.getElementById('btn-toggle-numpad')!.addEventListener('click', () => {
-  if (window.innerWidth <= 920) {
-    hideNumpadMobile = !hideNumpadMobile;
-    handheldShell.classList.toggle('hide-numpad', hideNumpadMobile);
-  } else {
-    compactPadDesktop = !compactPadDesktop;
-    handheldShell.classList.toggle('compact-pad', compactPadDesktop);
-  }
-  setTimeout(fitCanvasToBezel, 50);
+numpadBtn.addEventListener('click', () => {
+  showNumpad = !showNumpad;
+  localStorage.setItem(NUMPAD_STORAGE_KEY, String(showNumpad));
+  numpadBtn.classList.toggle('active', showNumpad);
+  handheldShell.classList.toggle('compact-right', !showNumpad);
+  setTimeout(fitCanvasToBezel, 40);
 });
 
-document.getElementById('btn-keymap')!.addEventListener('click', () => keymapModal.open());
-document.getElementById('btn-mod-guide')!.addEventListener('click', () => guideModal.open());
-
-const opacitySlider = document.getElementById('pad-opacity-slider') as HTMLInputElement;
-opacitySlider.addEventListener('input', () => {
-  padOpacity = Number(opacitySlider.value) / 100;
-  document.documentElement.style.setProperty('--pad-opacity', String(padOpacity));
-  localStorage.setItem(OPACITY_STORAGE_KEY, String(padOpacity));
-});
-
-// Save Export / Import
-document.getElementById('btn-export-save')!.addEventListener('click', async () => {
-  const appId = runtime.getAppId();
-  if (!appId) {
-    showToast('Game chưa khởi động xong.');
-    return;
-  }
-  const bundle = await exportSaveBundle(appId);
-  const count = Object.keys(bundle.records).length;
-  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `bolac109-save-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast(count > 0 ? `Đã xuất ${count} bản ghi save từ IndexedDB!` : 'Đã xuất file save (chưa có dữ liệu chơi).');
-});
-
-const importInput = document.getElementById('import-file-input') as HTMLInputElement;
-document.getElementById('btn-import-save')!.addEventListener('click', () => {
-  importInput.value = '';
-  importInput.click();
-});
+document.getElementById('btn-settings')!.addEventListener('click', () => settingsModal.open());
+document.getElementById('btn-mod-quick')?.addEventListener('click', () => guideModal.open());
 
 importInput.addEventListener('change', async () => {
   const file = importInput.files?.[0];
@@ -406,5 +403,4 @@ importInput.addEventListener('change', async () => {
   }
 });
 
-// Boot the emulator
 void runtime.boot();

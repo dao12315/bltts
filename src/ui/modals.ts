@@ -220,3 +220,157 @@ export function renderModGuideModal(container: HTMLElement): { open: () => void;
 
   return { open, close };
 }
+
+export interface SettingsModalOptions {
+  getRatio: () => '240x320' | '320x240';
+  getTouchToKey: () => boolean;
+  getOpacity: () => number;
+  getMuted: () => boolean;
+  onRatioChange: (ratio: '240x320' | '320x240') => void;
+  onFullscreen: () => void;
+  onToggleTouchToKey: () => void;
+  onToggleMute: () => void;
+  onOpacityChange: (val: number) => void;
+  onOpenModGuide: () => void;
+  onOpenKeymap: () => void;
+  onExportSave: () => void;
+  onImportSave: () => void;
+}
+
+export function createSettingsModal(
+  container: HTMLElement,
+  opts: SettingsModalOptions
+): { open: () => void; close: () => void; refresh: () => void } {
+  let isOpen = false;
+
+  const render = () => {
+    const ratio = opts.getRatio();
+    const touchKey = opts.getTouchToKey();
+    const opacityPct = Math.round(opts.getOpacity() * 100);
+    const muted = opts.getMuted();
+
+    container.innerHTML = `
+      <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-label="Cài đặt">
+        <div class="modal-header">
+          <h2>⚙️ Cài đặt & Tiện ích</h2>
+          <button type="button" class="modal-close" data-close-settings>✕</button>
+        </div>
+        <div class="modal-body settings-body">
+          <div class="setting-block">
+            <div class="setting-label">Tỷ lệ & Màn hình</div>
+            <div class="setting-row-btns">
+              <button type="button" class="tb-btn pill ${ratio === '240x320' ? 'active' : ''}" data-set-ratio="240x320">240×320 (Chuẩn)</button>
+              <button type="button" class="tb-btn pill ${ratio === '320x240' ? 'active' : ''}" data-set-ratio="320x240">320×240 (Ngang)</button>
+              <button type="button" class="tb-btn pill" data-set-fullscreen>⛶ Toàn màn hình</button>
+            </div>
+          </div>
+
+          <div class="setting-block">
+            <div class="setting-label">Điều khiển cảm ứng & Âm thanh</div>
+            <div class="setting-row-btns">
+              <button type="button" class="tb-btn pill ${touchKey ? 'active' : ''}" data-set-touchkey>
+                👆 Touch-to-Key: ${touchKey ? 'Bật (Vuốt=D-Pad)' : 'Tắt (Pointer)'}
+              </button>
+              <button type="button" class="tb-btn pill ${muted ? 'active' : ''}" data-set-mute>
+                ${muted ? '🔇 Đang tắt tiếng' : '🔊 Đang bật âm thanh'}
+              </button>
+            </div>
+            <label class="setting-slider-row">
+              <span>Độ mờ nút ảo: <b id="settings-opacity-val">${opacityPct}%</b></span>
+              <input type="range" id="settings-opacity-input" min="20" max="100" value="${opacityPct}" />
+            </label>
+          </div>
+
+          <div class="setting-block">
+            <div class="setting-label">Mod & Bàn phím PC</div>
+            <div class="setting-row-btns">
+              <button type="button" class="tb-btn pill" data-open-mod-guide>⚡ Hướng dẫn phím Mod</button>
+              <button type="button" class="tb-btn pill" data-open-keymap>🎮 Đổi phím PC (Keymap)</button>
+            </div>
+          </div>
+
+          <div class="setting-block" style="margin-bottom:0;">
+            <div class="setting-label">Dữ liệu Save Game (IndexedDB)</div>
+            <div class="setting-row-btns">
+              <button type="button" class="tb-btn pill" data-do-export>💾 Export Save</button>
+              <button type="button" class="tb-btn pill" data-do-import>📂 Import Save</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="tb-btn active" data-close-settings>Đóng</button>
+        </div>
+      </div>
+    `;
+
+    const slider = container.querySelector<HTMLInputElement>('#settings-opacity-input');
+    const valEl = container.querySelector<HTMLElement>('#settings-opacity-val');
+    slider?.addEventListener('input', () => {
+      const pct = Number(slider.value);
+      if (valEl) valEl.textContent = `${pct}%`;
+      opts.onOpacityChange(pct / 100);
+    });
+  };
+
+  container.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    if (target === container || target.closest('[data-close-settings]')) {
+      close();
+      return;
+    }
+    const ratioBtn = target.closest<HTMLElement>('[data-set-ratio]');
+    if (ratioBtn) {
+      opts.onRatioChange(ratioBtn.dataset.setRatio as '240x320' | '320x240');
+      return;
+    }
+    if (target.closest('[data-set-fullscreen]')) {
+      opts.onFullscreen();
+      close();
+      return;
+    }
+    if (target.closest('[data-set-touchkey]')) {
+      opts.onToggleTouchToKey();
+      render();
+      return;
+    }
+    if (target.closest('[data-set-mute]')) {
+      opts.onToggleMute();
+      render();
+      return;
+    }
+    if (target.closest('[data-open-mod-guide]')) {
+      close();
+      opts.onOpenModGuide();
+      return;
+    }
+    if (target.closest('[data-open-keymap]')) {
+      close();
+      opts.onOpenKeymap();
+      return;
+    }
+    if (target.closest('[data-do-export]')) {
+      opts.onExportSave();
+      return;
+    }
+    if (target.closest('[data-do-import]')) {
+      opts.onImportSave();
+    }
+  });
+
+  const open = () => {
+    isOpen = true;
+    render();
+    container.classList.remove('hidden');
+  };
+
+  const close = () => {
+    isOpen = false;
+    container.classList.add('hidden');
+  };
+
+  const refresh = () => {
+    if (isOpen) render();
+  };
+
+  return { open, close, refresh };
+}
