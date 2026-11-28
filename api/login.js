@@ -1,12 +1,10 @@
-import { checkPassword, config, isConfigured, issueToken, readJsonBody, sendJson } from './_lib.js';
+import { checkPassword, config, isConfigured, issueToken, NOT_CONFIGURED_MESSAGE, readJsonBody, sendJson } from './_lib.js';
 
 /** POST /api/login  { user, pass } → { user, token } */
 export default async function handler(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
   const cfg = config();
-  if (!isConfigured(cfg)) {
-    return sendJson(res, 503, { error: 'Server chưa cấu hình lưu trữ online (BOLAC_ACCOUNTS, GITHUB_TOKEN).' });
-  }
+  if (!isConfigured(cfg)) return sendJson(res, 503, { error: NOT_CONFIGURED_MESSAGE });
   let body;
   try {
     body = await readJsonBody(req);

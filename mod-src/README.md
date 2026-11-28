@@ -17,12 +17,23 @@ The other `CustomMap*` classes in the jar have no sources here.
 ## Online saves (Vercel)
 
 `api/login.js` and `api/save.js` store each account's save bundle (including the custom map list `BLTSCustomMaps`)
-as `saves/<user>.json` on the `game-data` branch of the repository. Set these in Vercel → Settings → Environment
-Variables, then redeploy:
+in a Supabase table, one row per account. Create the table once in Supabase → SQL Editor:
+
+```sql
+create table if not exists public.bolac_saves (
+  username   text primary key,
+  bundle     jsonb not null,
+  updated_at timestamptz not null default now()
+);
+-- No policies on purpose: only the server key used by the Vercel functions can read or write.
+alter table public.bolac_saves enable row level security;
+```
+
+Then set these in Vercel → Settings → Environment Variables and redeploy:
 
 | Variable | Value |
 | --- | --- |
 | `BOLAC_ACCOUNTS` | `user1:pass1,user2:pass2,user3:pass3` |
-| `GITHUB_TOKEN` | fine-grained token, repository `dao12315/bltts`, permission *Contents: Read and write* |
-| `GITHUB_REPO` (optional) | defaults to `dao12315/bltts` |
-| `GITHUB_DATA_BRANCH` (optional) | defaults to `game-data` (not deployed, see `vercel.json`) |
+| `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `SUPABASE_SECRET_KEY` | secret key `sb_secret_...` (or the legacy `service_role` key as `SUPABASE_SERVICE_ROLE_KEY`) |
+| `SUPABASE_SAVES_TABLE` (optional) | defaults to `bolac_saves` |

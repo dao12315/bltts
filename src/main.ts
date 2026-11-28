@@ -365,7 +365,7 @@ async function checkServerSaveOnStartup(): Promise<void> {
   try {
     const remote = await pullSave();
     const synced = getSyncState();
-    if (!remote.bundle || !remote.updatedAt || (synced && remote.updatedAt <= synced.updatedAt)) return;
+    if (!remote.bundle || !remote.updatedAt || (synced && Date.parse(remote.updatedAt) <= Date.parse(synced.updatedAt))) return;
     const when = new Date(remote.updatedAt).toLocaleString('vi-VN');
     if (window.confirm(`Server có bản lưu mới hơn (lúc ${when}). Tải về và chơi tiếp từ bản đó?`)) {
       await applyServerSave(remote.bundle, remote.updatedAt);

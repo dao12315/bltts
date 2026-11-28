@@ -1,15 +1,15 @@
 // Shared helpers for the cloud-save serverless functions (files starting with "_" are not routes on Vercel).
 //
 // Required environment variables (Vercel → Project → Settings → Environment Variables):
-//   BOLAC_ACCOUNTS      "user1:pass1,user2:pass2,user3:pass3"   – the allowed accounts
-//   GITHUB_TOKEN        fine-grained token with "Contents: Read and write" on the repository
+//   BOLAC_ACCOUNTS               "user1:pass1,user2:pass2,user3:pass3"   – the allowed accounts
+//   SUPABASE_URL                 https://<project-ref>.supabase.co
+//   SUPABASE_SECRET_KEY          secret key (sb_secret_...) or legacy service_role key – server only, never in the client
 // Optional:
-//   GITHUB_REPO         "owner/name" (default: dao12315/bltts)
-//   GITHUB_DATA_BRANCH  branch holding the saves (default: game-data)
+//   SUPABASE_SAVES_TABLE         defaults to bolac_saves (see mod-src/README.md for the SQL)
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-export const MAX_SAVE_BYTES = 900 * 1024; // GitHub's contents API returns inline content only below 1 MB
+export const MAX_SAVE_BYTES = 2 * 1024 * 1024;
 
 export function config() {
   const accounts = new Map();
@@ -22,19 +22,22 @@ export function config() {
   }
   return {
     accounts,
-    githubToken: process.env.GITHUB_TOKEN || '',
-    repo: process.env.GITHUB_REPO || 'dao12315/bltts',
-    branch: process.env.GITHUB_DATA_BRANCH || 'game-data',
+    // Also accept the names set by Vercel's Supabase integration.
+    supabaseUrl: (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, ''),
+    supabaseKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    table: process.env.SUPABASE_SAVES_TABLE || 'bolac_saves',
   };
 }
 
 export function isConfigured(cfg) {
-  return cfg.accounts.size > 0 && !!cfg.githubToken;
+  return cfg.accounts.size > 0 && !!cfg.supabaseUrl && !!cfg.supabaseKey;
 }
+
+export const NOT_CONFIGURED_MESSAGE = 'Server chưa cấu hình lưu trữ online (BOLAC_ACCOUNTS, SUPABASE_URL, SUPABASE_SECRET_KEY).';
 
 function secret(cfg) {
   // Derived from the deployment's secrets so no extra variable is needed; changing either invalidates sessions.
-  return createHash('sha256').update(`bolac-session:${cfg.githubToken}:${process.env.BOLAC_ACCOUNTS || ''}`).digest();
+  return createHash('sha256').update(`bolac-session:${cfg.supabaseKey}:${process.env.BOLAC_ACCOUNTS || ''}`).digest();
 }
 
 function safeEqual(a, b) {
@@ -94,17 +97,17 @@ export async function readJsonBody(req) {
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
 }
 
-async function github(cfg, method, path, body) {
-  const res = await fetch(`https://api.github.com/repos/${cfg.repo}${path}`, {
+/** Calls Supabase's REST API (PostgREST) with the server key. */
+async function supabase(cfg, method, query, body, prefer) {
+  const headers = { apikey: cfg.supabaseKey, Accept: 'application/json' };
+  // Legacy service_role keys are JWTs and go in Authorization too; new sb_secret_ keys only use the apikey header.
+  if (cfg.supabaseKey.startsWith('eyJ')) headers.Authorization = `Bearer ${cfg.supabaseKey}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (prefer) headers.Prefer = prefer;
+  const res = await fetch(`${cfg.supabaseUrl}/rest/v1/${encodeURIComponent(cfg.table)}${query}`, {
     method,
-    headers: {
-      Authorization: `Bearer ${cfg.githubToken}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'bolac-cloud-save',
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
   let data = null;
@@ -113,60 +116,28 @@ async function github(cfg, method, path, body) {
   } catch {
     data = { message: text };
   }
-  return { status: res.status, data };
-}
-
-export function savePath(user) {
-  return `saves/${user}.json`;
-}
-
-/** Reads a JSON file from the data branch. Returns { json, sha } or null when the file or branch does not exist. */
-export async function readDataFile(cfg, path) {
-  const { status, data } = await github(cfg, 'GET', `/contents/${path}?ref=${encodeURIComponent(cfg.branch)}`);
-  if (status === 404) return null;
-  if (status !== 200 || typeof data?.content !== 'string') {
-    throw new Error(`GitHub read failed (${status}): ${data?.message || 'unknown error'}`);
+  if (!res.ok) {
+    const missingTable = data?.code === '42P01' || data?.code === 'PGRST205';
+    throw new Error(
+      missingTable
+        ? `Supabase table "${cfg.table}" does not exist: run the SQL from mod-src/README.md.`
+        : `Supabase ${method} failed (${res.status}): ${data?.message || 'unknown error'}`
+    );
   }
-  const json = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
-  return { json, sha: data.sha };
+  return data;
 }
 
-async function ensureBranch(cfg) {
-  const ref = await github(cfg, 'GET', `/git/ref/heads/${encodeURIComponent(cfg.branch)}`);
-  if (ref.status === 200) return;
-  const repo = await github(cfg, 'GET', '');
-  const base = await github(cfg, 'GET', `/git/ref/heads/${encodeURIComponent(repo.data?.default_branch || 'main')}`);
-  const sha = base.data?.object?.sha;
-  if (!sha) throw new Error(`Cannot find the default branch to create "${cfg.branch}" (${base.status}).`);
-  const created = await github(cfg, 'POST', '/git/refs', { ref: `refs/heads/${cfg.branch}`, sha });
-  if (created.status !== 201 && created.status !== 422) {
-    throw new Error(`Cannot create branch "${cfg.branch}" (${created.status}): ${created.data?.message || ''}`);
-  }
+/** Returns { bundle, updatedAt } for the user, or null when nothing is saved yet. */
+export async function readSave(cfg, user) {
+  const rows = await supabase(cfg, 'GET', `?username=eq.${encodeURIComponent(user)}&select=bundle,updated_at`);
+  const row = Array.isArray(rows) ? rows[0] : null;
+  // Postgres returns "...+00:00"; normalise to the ISO form the client stored after saving.
+  return row ? { bundle: row.bundle, updatedAt: new Date(row.updated_at).toISOString() } : null;
 }
 
-/** Creates or updates a JSON file on the data branch as one commit; retries once on a concurrent update. */
-export async function writeDataFile(cfg, path, json, message) {
-  const content = Buffer.from(JSON.stringify(json, null, 2) + '\n', 'utf8').toString('base64');
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let existing = null;
-    try {
-      existing = await readDataFile(cfg, path);
-    } catch (err) {
-      if (attempt > 0) throw err;
-    }
-    if (!existing) await ensureBranch(cfg);
-    const { status, data } = await github(cfg, 'PUT', `/contents/${path}`, {
-      message,
-      content,
-      branch: cfg.branch,
-      ...(existing ? { sha: existing.sha } : {}),
-    });
-    if (status === 200 || status === 201) return;
-    if (status !== 409 && status !== 422) {
-      throw new Error(`GitHub write failed (${status}): ${data?.message || 'unknown error'}`);
-    }
-  }
-  throw new Error('GitHub write conflict, please retry.');
+/** Inserts or replaces the user's save in one request. */
+export async function writeSave(cfg, user, bundle, updatedAt) {
+  await supabase(cfg, 'POST', '?on_conflict=username', { username: user, bundle, updated_at: updatedAt }, 'resolution=merge-duplicates,return=minimal');
 }
 
 /** Accepts only the save bundle format produced by the web player. */
