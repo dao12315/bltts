@@ -14,6 +14,15 @@ bash mod-src/build-jar.sh   # needs a JDK: compiles with --release 8 and updates
 
 The other `CustomMap*` classes in the jar have no sources here.
 
+The generator core in `custommap/` (`MapGenerator`, `MapValidator`, `MapRenderer`) runs on a desktop JVM. In the game trees, bushes,
+cliffs and boulders can never be removed, so the generator lays out trails, forest passages and rock passes itself;
+`PassabilityAudit` measures that on 450 maps (reachable land, enclosed clearings, route width, unreachable deposits):
+
+```bash
+cd mod-src/custommap && javac -d /tmp/mapgen GenParams.java GeneratedMap.java HabitatTable.java TileRules.java MapGenerator.java MapValidator.java PassabilityAudit.java
+java -cp /tmp/mapgen PassabilityAudit 5 && java -cp /tmp/mapgen MapValidator 2
+```
+
 ## Online saves (Vercel)
 
 Players sign up in the settings panel (`api/register.js`), sign in (`api/login.js`) and sync their save bundle,

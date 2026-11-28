@@ -77,6 +77,7 @@ public final class MapGenerator {
 
     private GeneratedMap build(GenParams p) {
         this.rng = (p.seed == 0) ? 918273 : p.seed;
+        this.seedForTrails = p.seed + 9091;
         int w = p.width;
         int h = p.height;
         int numEnemies = p.factions + 1;
@@ -111,6 +112,10 @@ public final class MapGenerator {
         // 7. Ensure grazing meadows with nearby water AFTER base/path cleanup
         ensureGrazingMeadows(p, map, grp, w, h);
         cleanupSmallWaterAndCheckerboards(grp, w, h);
+
+        // 7b. Trails, forest passages, rock passes, linked clearings (obstacles are permanent in-game).
+        // Runs before the water cleanups below so they also tidy the shores the trails create.
+        buildPathNetwork(p, map, grp, w, h);
         for (int pass = 0; pass < 2; pass++) {
             closeTwoTileWaterGaps(grp, map, w, h);
             cleanupWaterPinchesOnly(grp, w, h);
@@ -123,7 +128,7 @@ public final class MapGenerator {
             boolean allConn = true;
             for (int i = 1; i < map.baseX.length; i++) {
                 if (!areConnectedLand(grp, w, h, map.baseX[0], map.baseY[0], map.baseX[i], map.baseY[i])) {
-                    carveTrail(grp, w, h, map.baseX[0], map.baseY[0], map.baseX[i], map.baseY[i], 4 + (cpass >= 2 ? 1 : 0),
+                    carveTrail(grp, w, h, map.baseX[0], map.baseY[0], map.baseX[i], map.baseY[i], 1 + (cpass >= 2 ? 1 : 0),
                         (p.biome == GenParams.BIOME_DESERT) ? GRP_SAND : GRP_GRASS);
                     allConn = false;
                 }
@@ -139,6 +144,8 @@ public final class MapGenerator {
         // 8. Smooth sand/grass protrusions & enforce buffers
         smoothSandAndGrassProtrusions(grp, w, h);
         removeSmallComponents(grp, w, h, GRP_WATER, 12, GRP_GRASS);
+        // 8b. Re-link or fill clearings the water cleanups may have cut off (never touches water)
+        linkOrFillPockets(p, map, grp, w, h, trailFill(p), true);
         map.grazingMeadows = countGrazingMeadows(grp, w, h, HabitatTable.maxWaterDistForBiome(p.biome));
 
         // 9. Autotile terrain[][] & overlay[][] using TileRules-verified masks
@@ -200,7 +207,7 @@ public final class MapGenerator {
             cleanupWaterPinchesOnly(grp, w, h);
             for (int i = 1; i < map.baseX.length; i++) {
                 if (!areConnectedLand(grp, w, h, map.baseX[0], map.baseY[0], map.baseX[i], map.baseY[i])) {
-                    carveTrail(grp, w, h, map.baseX[0], map.baseY[0], map.baseX[i], map.baseY[i], 4,
+                    carveTrail(grp, w, h, map.baseX[0], map.baseY[0], map.baseX[i], map.baseY[i], 1,
                         (p.biome == GenParams.BIOME_DESERT) ? GRP_SAND : GRP_GRASS);
                     for (int b = 0; b < map.baseX.length; b++) {
                         carveDisk(grp, w, h, map.baseX[b], map.baseY[b], 7, GRP_GRASS);
@@ -212,11 +219,13 @@ public final class MapGenerator {
             autotile(p, grp, map.terrain, map.overlay, w, h);
         }
 
-        // 10. Place logical resource deposits (dist >= 7 from bases)
+        // 10. Place logical resource deposits (dist >= 7 from bases, reachable, never on a trail)
+        markReachable(map, w, h);
         placeDeposits(p, map, grp, w, h);
 
         // 11. Enforce 1-tile impassable border & repair any remaining TileRules seam
         enforceBorderAndSeams(p, grp, map.terrain, map.overlay, w, h);
+        fillDeadPockets(map, w, h);
 
         // 11. Compute habitat[][] and place ecologically coherent animals
         computeHabitats(p, map, grp, w, h);
@@ -465,14 +474,14 @@ public final class MapGenerator {
             int ex = map.baseX[i], ey = map.baseY[i];
             int trailGrp = (p.biome == GenParams.BIOME_DESERT) ? GRP_SAND : GRP_GRASS;
             if (!areConnectedLand(grp, w, h, px, py, ex, ey)) {
-                carveTrail(grp, w, h, px, py, ex, ey, 3, trailGrp);
+                carveTrail(grp, w, h, px, py, ex, ey, 1, trailGrp);
             }
             if (i == 1 && (w >= 64 || h >= 64)) {
                 // Guarantee second distinct route via an offset waypoint
                 int wx = clamp(midX + (px < ex ? -w / 6 : w / 6), 6, w - 7);
                 int wy = clamp(midY + (py < ey ? h / 6 : -h / 6), 6, h - 7);
-                carveTrail(grp, w, h, px, py, wx, wy, 3, trailGrp);
-                carveTrail(grp, w, h, wx, wy, ex, ey, 3, trailGrp);
+                carveTrail(grp, w, h, px, py, wx, wy, 1, trailGrp);
+                carveTrail(grp, w, h, wx, wy, ex, ey, 1, trailGrp);
             }
         }
         // Re-clear base 7-tile grass circles after trails
@@ -492,26 +501,41 @@ public final class MapGenerator {
         };
         int minBaseDist = (w <= 48 || h <= 48) ? 9 : 11;
         for (int i = 0; i < cands.length && found < want; i++) {
-            int mx = clamp(cands[i][0] + nextInt(3) - 1, 8, w - 9);
-            int my = clamp(cands[i][1] + nextInt(3) - 1, 8, h - 9);
+            int mx = clamp(cands[i][0] + nextInt(w / 5 + 1) - w / 10, 8, w - 9);
+            int my = clamp(cands[i][1] + nextInt(h / 5 + 1) - h / 10, 8, h - 9);
             boolean nearBase = false;
             for (int b = 0; b < map.baseX.length; b++) {
                 if (Math.abs(mx - map.baseX[b]) + Math.abs(my - map.baseY[b]) < minBaseDist) nearBase = true;
             }
             if (nearBase) continue;
-            carveDisk(grp, w, h, mx, my, 7, GRP_GRASS);
-            int wx = clamp(mx + 4, 5, w - 6);
-            int wy = clamp(my, 5, h - 6);
-            carveDisk(grp, w, h, wx, wy, 3, GRP_WATER);
+            carveBlob(grp, w, h, mx, my, 7, GRP_GRASS);
+            int wx = clamp(mx + 3 + nextInt(3), 5, w - 6);
+            int wy = clamp(my - 2 + nextInt(5), 5, h - 6);
+            carveBlob(grp, w, h, wx, wy, 3, GRP_WATER);
             found = countGrazingMeadows(grp, w, h, maxWat);
         }
         if (found < want) {
             int mx = w / 2, my = h / 2;
-            carveDisk(grp, w, h, mx, my, 8, GRP_GRASS);
-            carveDisk(grp, w, h, clamp(mx + 4, 5, w - 6), my, 3, GRP_WATER);
+            carveBlob(grp, w, h, mx, my, 8, GRP_GRASS);
+            carveBlob(grp, w, h, clamp(mx + 4, 5, w - 6), my, 3, GRP_WATER);
             found = countGrazingMeadows(grp, w, h, maxWat);
         }
         return found;
+    }
+
+    /** Organic blob (stretched ellipse with a noisy edge) instead of a grid disk, which autotiles into a diamond. */
+    private void carveBlob(int[][] grp, int w, int h, int cx, int cy, int r, int val) {
+        int sx = 3 + nextInt(3), sy = 3 + nextInt(3); // 4 = round
+        int salt = nextInt(100000);
+        int reach = r * 2;
+        for (int y = Math.max(1, cy - reach); y <= Math.min(h - 2, cy + reach); y++) {
+            for (int x = Math.max(1, cx - reach); x <= Math.min(w - 2, cx + reach); x++) {
+                int ex = (x - cx) * 4 / sx, ey = (y - cy) * 4 / sy;
+                int n = valueNoise(x * 8, y * 8, 16, salt);
+                int limit = r * r * (650 + ((n * 700) >> 10)) / 1000;
+                if (ex * ex + ey * ey <= limit) grp[y][x] = val;
+            }
+        }
     }
 
     private static int countGrazingMeadows(int[][] grp, int w, int h, int maxWaterDist) {
@@ -831,7 +855,7 @@ public final class MapGenerator {
                             }
                         }
                         if (comp.size() < 20) {
-                            for (int[] c : comp) grp[c[1]][c[0]] = GRP_WATER;
+                            for (int[] c : comp) if (!onTrail(c[0], c[1])) grp[c[1]][c[0]] = GRP_WATER;
                         }
                     }
                 }
@@ -1029,7 +1053,7 @@ public final class MapGenerator {
         return -1;
     }
 
-    private static void closeTwoTileWaterGaps(int[][] grp, GeneratedMap map, int w, int h) {
+    private void closeTwoTileWaterGaps(int[][] grp, GeneratedMap map, int w, int h) {
         for (int pass = 0; pass < 3; pass++) {
             boolean changed = false;
             for (int y = 0; y < h; y++) {
@@ -1053,7 +1077,7 @@ public final class MapGenerator {
                         + (isGrp(grp, w, h, x + 1, y - 1, GRP_WATER) ? 1 : 0)
                         + (isGrp(grp, w, h, x - 1, y + 1, GRP_WATER) ? 1 : 0)
                         + (isGrp(grp, w, h, x + 1, y + 1, GRP_WATER) ? 1 : 0);
-                    if ((nAny && s2Any) || (wAny && e2Any) || (wn >= 1 && diagW >= 2)) {
+                    if (((nAny && s2Any) || (wAny && e2Any) || (wn >= 1 && diagW >= 2)) && !onTrail(x, y)) {
                         grp[y][x] = GRP_WATER;
                         changed = true;
                     }
@@ -1199,6 +1223,14 @@ public final class MapGenerator {
             }
         }
         // Verify TileRules compatibility with neighbors if we place 175+rKind
+        if (trail != null && trail[y][x]) return false;
+        if (reachComp != null) {
+            boolean reachable = false;
+            for (int d = 0; d < 4; d++) {
+                if (reachComp[y + DY4[d]][x + DX4[d]] == reachMain) reachable = true;
+            }
+            if (!reachable) return false;
+        }
         int tile = 175 + rKind;
         if (!allNeighborsValid(map.terrain, map.w, map.h, x, y, tile)) return false;
         map.terrain[y][x] = (byte) tile;
@@ -1472,14 +1504,382 @@ public final class MapGenerator {
         return false;
     }
 
+    /** Winding A* trail between two points (replaces the old jittered straight cut). */
     private void carveTrail(int[][] grp, int w, int h, int x0, int y0, int x1, int y1, int halfW, int fill) {
-        int steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-        if (steps <= 0) return;
-        for (int s = 0; s <= steps; s++) {
-            int cx = x0 + ((x1 - x0) * s) / steps + nextInt(3) - 1;
-            int cy = y0 + ((y1 - y0) * s) / steps + nextInt(3) - 1;
-            carveDisk(grp, w, h, clamp(cx, 2, w - 3), clamp(cy, 2, h - 3), halfW, fill);
+        int[] path = cheapestPath(grp, w, h, new int[]{y0 * w + x0}, null, y1 * w + x1, ROUTE_NORMAL);
+        if (path != null) carvePath(grp, w, h, path, halfW, fill);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Path network. In the game trees, bushes, cliffs and boulders are permanent obstacles (no code
+    // path ever turns them walkable), so every clearing, meadow and route has to be left open here.
+    // ---------------------------------------------------------------------------------------------
+
+    private static final int ROUTE_NORMAL = 0;      // prefer open land, may bridge water if needed
+    private static final int ROUTE_NO_WATER = 1;    // like NORMAL but never crosses water
+    private static final int ROUTE_THROUGH_FOREST = 2;
+    private static final int ROUTE_THROUGH_ROCK = 3;
+    private static final int INF = Integer.MAX_VALUE / 4;
+
+    /** Cells kept open by the path network: nothing may later be placed on them. */
+    private boolean[][] trail;
+    /** Walkable component id per cell and the player's component, valid while deposits are placed. */
+    private int[][] reachComp;
+    private int reachMain;
+
+    /** Walkable at group level: open land that autotile will not turn into a steep shore. */
+    private static boolean groupWalk(int[][] grp, int w, int h, int x, int y) {
+        int g = grp[y][x];
+        if (g != GRP_GRASS && g != GRP_SAND) return false;
+        return !isGrp(grp, w, h, x, y - 1, GRP_WATER) && !isGrp(grp, w, h, x + 1, y, GRP_WATER)
+            && !isGrp(grp, w, h, x, y + 1, GRP_WATER) && !isGrp(grp, w, h, x - 1, y, GRP_WATER);
+    }
+
+    private int stepCost(int[][] grp, int w, int h, int x, int y, int mode) {
+        int g = grp[y][x];
+        int c;
+        if (g == GRP_WATER) {
+            if (mode != ROUTE_NORMAL) return INF;
+            c = 120; // bridges only when a land detour is much longer: the shore cleanups narrow them
+        } else if (g == GRP_FOREST) {
+            c = mode == ROUTE_THROUGH_FOREST ? 1 : (mode == ROUTE_THROUGH_ROCK ? 6 : 12);
+        } else if (g == GRP_ROCK) {
+            c = mode == ROUTE_THROUGH_ROCK ? 1 : (mode == ROUTE_THROUGH_FOREST ? 10 : 18);
+        } else if (groupWalk(grp, w, h, x, y)) {
+            c = (mode == ROUTE_THROUGH_FOREST || mode == ROUTE_THROUGH_ROCK) ? 4 : 2;
+        } else {
+            c = 6; // open land on a shore
         }
+        // Low-frequency noise so trails meander instead of running straight.
+        return c + (valueNoise(x * 3, y * 3, 8, seedForTrails) >> 8);
+    }
+
+    private int seedForTrails;
+
+    /**
+     * Dijkstra from any of the source cells to the target cell (target >= 0) or to any cell of targetMask.
+     * Returns the path as cell indices from source to target, or null when unreachable.
+     */
+    private int[] cheapestPath(int[][] grp, int w, int h, int[] sources, boolean[][] targetMask, int target, int mode) {
+        int n = w * h;
+        int[] dist = new int[n];
+        int[] prev = new int[n];
+        java.util.Arrays.fill(dist, INF);
+        java.util.PriorityQueue<Long> pq = new java.util.PriorityQueue<Long>();
+        for (int s : sources) {
+            dist[s] = 0;
+            prev[s] = -1;
+            pq.add((long) s);
+        }
+        int found = -1;
+        while (!pq.isEmpty()) {
+            long key = pq.poll();
+            int idx = (int) (key & 0xFFFFFFL);
+            int d = (int) (key >>> 24);
+            if (d > dist[idx]) continue;
+            int x = idx % w, y = idx / w;
+            if (idx == target || (targetMask != null && targetMask[y][x])) { found = idx; break; }
+            for (int k = 0; k < 4; k++) {
+                int nx = x + DX4[k], ny = y + DY4[k];
+                if (nx < 2 || nx > w - 3 || ny < 2 || ny > h - 3) continue;
+                int sc = stepCost(grp, w, h, nx, ny, mode);
+                if (sc >= INF) continue;
+                int nd = d + sc;
+                int ni = ny * w + nx;
+                if (nd < dist[ni]) {
+                    dist[ni] = nd;
+                    prev[ni] = idx;
+                    pq.add(((long) nd << 24) | ni);
+                }
+            }
+        }
+        if (found < 0) return null;
+        int len = 0;
+        for (int c = found; c != -1; c = prev[c]) len++;
+        int[] path = new int[len];
+        for (int c = found, i = len - 1; c != -1; c = prev[c], i--) path[i] = c;
+        return path;
+    }
+
+    /**
+     * Opens a path with the given half width (1 = 3 tiles wide). Where it runs near or across water it is widened by
+     * one tile, because land next to water becomes a steep, impassable shore. Grass/sand keep their group; obstacles
+     * and water become {@code fill}. Opened cells are reserved in {@link #trail} when the network is active.
+     */
+    private void carvePath(int[][] grp, int w, int h, int[] path, int halfW, int fill) {
+        carvePath(grp, w, h, path, halfW, fill, false);
+    }
+
+    /** dry: used after the water cleanups have run, so it must not create new shore shapes. */
+    private void carvePath(int[][] grp, int w, int h, int[] path, int halfW, int fill, boolean dry) {
+        boolean[] wet = new boolean[path.length];
+        boolean[] bridge = new boolean[path.length];
+        for (int i = 0; i < path.length; i++) {
+            int x = path[i] % w, y = path[i] / w;
+            wet[i] = hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 2);
+            bridge[i] = grp[y][x] == GRP_WATER;
+        }
+        for (int i = 0; i < path.length; i++) {
+            int cx = path[i] % w, cy = path[i] / w;
+            // Bridges lose a tile to the shore on each side and get trimmed by the water cleanups: open them wider.
+            int r = halfW + (dry ? 0 : (bridgeNear(bridge, i) ? 2 : (wet[i] ? 1 : 0)));
+            for (int dy = -r; dy <= r; dy++) {
+                for (int dx = -r; dx <= r; dx++) {
+                    if (dx * dx + dy * dy > r * r + r) continue;
+                    int x = cx + dx, y = cy + dy;
+                    if (x < 1 || x > w - 2 || y < 1 || y > h - 2) continue;
+                    int g = grp[y][x];
+                    if (g == GRP_WATER && !bridge[i]) continue; // follow the shore without eating into the lake
+                    if (dry && hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 2)) continue;
+                    if (g != GRP_GRASS && g != GRP_SAND) grp[y][x] = fill;
+                    if (trail != null) trail[y][x] = true;
+                }
+            }
+        }
+    }
+
+    /** Cleanups never turn trail cells back into water: bridges and lakeside trails must stay open. */
+    private boolean onTrail(int x, int y) {
+        return trail != null && trail[y][x];
+    }
+
+    private static boolean bridgeNear(boolean[] bridge, int i) {
+        for (int k = Math.max(0, i - 2); k <= Math.min(bridge.length - 1, i + 2); k++) if (bridge[k]) return true;
+        return false;
+    }
+
+    private static int trailFill(GenParams p) {
+        return p.biome == GenParams.BIOME_DESERT ? GRP_SAND : GRP_GRASS;
+    }
+
+    /** Lists 4-connected components of cells matching {@code mask}; each entry is the component's cell indices. */
+    private static java.util.List<int[]> components(boolean[][] mask, int w, int h, int[][] compId) {
+        java.util.List<int[]> comps = new java.util.ArrayList<int[]>();
+        int[] buf = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (!mask[y][x] || compId[y][x] != 0) continue;
+                int id = comps.size() + 1;
+                int head = 0, tail = 0;
+                buf[tail++] = y * w + x;
+                compId[y][x] = id;
+                while (head < tail) {
+                    int c = buf[head++];
+                    int cx = c % w, cy = c / w;
+                    for (int k = 0; k < 4; k++) {
+                        int nx = cx + DX4[k], ny = cy + DY4[k];
+                        if (nx >= 0 && nx < w && ny >= 0 && ny < h && mask[ny][nx] && compId[ny][nx] == 0) {
+                            compId[ny][nx] = id;
+                            buf[tail++] = ny * w + nx;
+                        }
+                    }
+                }
+                comps.add(java.util.Arrays.copyOf(buf, tail));
+            }
+        }
+        return comps;
+    }
+
+    /**
+     * Main routes between bases, passages through large forests, passes over rock ranges, and links to (or filling
+     * of) clearings that would otherwise be enclosed. Runs on the group grid before autotile.
+     */
+    private void buildPathNetwork(GenParams p, GeneratedMap map, int[][] grp, int w, int h) {
+        trail = new boolean[h][w];
+        seedForTrails = p.seed + 9091;
+        int fill = trailFill(p);
+        int px = map.baseX[0], py = map.baseY[0];
+
+        // 1. Main routes from the player to every enemy (3 tiles wide), plus a second route on bigger maps.
+        for (int i = 1; i < map.baseX.length; i++) {
+            int[] path = cheapestPath(grp, w, h, new int[]{py * w + px}, null, map.baseY[i] * w + map.baseX[i], ROUTE_NORMAL);
+            if (path != null) carvePath(grp, w, h, path, 1, fill);
+        }
+        if (map.baseX.length > 1 && (w >= 64 || h >= 64)) {
+            int ex = map.baseX[1], ey = map.baseY[1];
+            int wx = clamp((px + ex) / 2 + (py < ey ? w / 5 : -w / 5), 6, w - 7);
+            int wy = clamp((py + ey) / 2 + (px < ex ? -h / 5 : h / 5), 6, h - 7);
+            int[] a = cheapestPath(grp, w, h, new int[]{py * w + px}, null, wy * w + wx, ROUTE_NORMAL);
+            int[] b = cheapestPath(grp, w, h, new int[]{wy * w + wx}, null, ey * w + ex, ROUTE_NORMAL);
+            if (a != null) carvePath(grp, w, h, a, 1, fill);
+            if (b != null) carvePath(grp, w, h, b, 1, fill);
+        }
+
+        // 2. Passages through large forests and passes over long rock ranges.
+        openPassages(grp, w, h, GRP_FOREST, ROUTE_THROUGH_FOREST, fill);
+        openPassages(grp, w, h, GRP_ROCK, ROUTE_THROUGH_ROCK, fill);
+
+        // 3. Link enclosed clearings to the network, or fill the small far ones.
+        for (int pass = 0; pass < 3; pass++) {
+            if (!linkOrFillPockets(p, map, grp, w, h, fill, false)) break;
+        }
+        for (int i = 0; i < map.baseX.length; i++) carveDisk(grp, w, h, map.baseX[i], map.baseY[i], 7, GRP_GRASS);
+    }
+
+    /** One crossing per obstacle block > 150 cells (two above 400); rock ranges get a pass every ~22 tiles. */
+    private void openPassages(int[][] grp, int w, int h, int group, int mode, int fill) {
+        boolean[][] mask = new boolean[h][w];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) mask[y][x] = grp[y][x] == group;
+        java.util.List<int[]> comps = components(mask, w, h, new int[h][w]);
+        for (int[] cells : comps) {
+            if (cells.length <= 150 && !(group == GRP_ROCK && cells.length > 60)) continue;
+            int minX = w, minY = h, maxX = 0, maxY = 0;
+            boolean crossed = false;
+            for (int c : cells) {
+                int x = c % w, y = c / w;
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                if (trail[y][x]) crossed = true;
+            }
+            boolean horizontal = (maxX - minX) >= (maxY - minY);
+            int span = horizontal ? maxX - minX : maxY - minY;
+            java.util.List<int[]> cuts = new java.util.ArrayList<int[]>();
+            if (group == GRP_ROCK) {
+                if (span < 25) continue;
+                for (int at = (horizontal ? minX : minY) + 11; at <= (horizontal ? maxX : maxY) - 6; at += 22) {
+                    cuts.add(new int[]{horizontal ? 1 : 0, at});
+                }
+            } else {
+                if (crossed && cells.length <= 400) continue;
+                cuts.add(new int[]{horizontal ? 0 : 1, -1});
+                if (cells.length > 400) cuts.add(new int[]{horizontal ? 1 : 0, -1});
+            }
+            for (int[] cut : cuts) {
+                int[] ends = crossingEnds(grp, w, h, cut[0] == 0, cut[1], minX, minY, maxX, maxY);
+                if (ends == null) continue;
+                int[] path = cheapestPath(grp, w, h, new int[]{ends[0]}, null, ends[1], mode);
+                if (path != null) carvePath(grp, w, h, path, 1, fill);
+            }
+        }
+    }
+
+    /**
+     * Picks open cells on opposite sides of a block. alongX: cross from west to east (at row {@code at}, or the middle
+     * row when at < 0); otherwise from north to south.
+     */
+    private int[] crossingEnds(int[][] grp, int w, int h, boolean alongX, int at, int minX, int minY, int maxX, int maxY) {
+        if (alongX) {
+            int y = at >= 0 ? at : (minY + maxY) / 2;
+            int a = findOpen(grp, w, h, minX - 1, y, -1, 0, 8);
+            int b = findOpen(grp, w, h, maxX + 1, y, 1, 0, 8);
+            return (a < 0 || b < 0) ? null : new int[]{a, b};
+        }
+        int x = at >= 0 ? at : (minX + maxX) / 2;
+        int a = findOpen(grp, w, h, x, minY - 1, 0, -1, 8);
+        int b = findOpen(grp, w, h, x, maxY + 1, 0, 1, 8);
+        return (a < 0 || b < 0) ? null : new int[]{a, b};
+    }
+
+    private static int findOpen(int[][] grp, int w, int h, int x, int y, int dx, int dy, int maxSteps) {
+        for (int s = 0; s < maxSteps; s++, x += dx, y += dy) {
+            if (x < 2 || x > w - 3 || y < 2 || y > h - 3) return -1;
+            if (groupWalk(grp, w, h, x, y)) return y * w + x;
+        }
+        return -1;
+    }
+
+    /**
+     * Connects every open area that the player's area cannot reach. Areas cut off only by water are islands and stay
+     * as they are (nothing is placed on them later). Returns true when something changed.
+     */
+    private boolean linkOrFillPockets(GenParams p, GeneratedMap map, int[][] grp, int w, int h, int fill, boolean dry) {
+        boolean[][] walk = new boolean[h][w];
+        for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) walk[y][x] = groupWalk(grp, w, h, x, y);
+        int[][] compId = new int[h][w];
+        java.util.List<int[]> comps = components(walk, w, h, compId);
+        int main = compId[map.baseY[0]][map.baseX[0]];
+        if (main == 0) return false;
+        boolean[][] mainMask = new boolean[h][w];
+        for (int c : comps.get(main - 1)) mainMask[c / w][c % w] = true;
+        boolean changed = false;
+        for (int i = 0; i < comps.size(); i++) {
+            if (i + 1 == main) continue;
+            int[] cells = comps.get(i);
+            int[] path = cheapestPath(grp, w, h, cells, mainMask, -1, ROUTE_NO_WATER);
+            if (path == null) continue; // island: separated by water only
+            if (cells.length >= 30 || (cells.length >= 9 && path.length <= 10)) {
+                carvePath(grp, w, h, path, 1, fill, dry);
+            } else {
+                int forest = 0, rock = 0;
+                for (int c : cells) {
+                    if (hasNeighborGrp(grp, w, h, c % w, c / w, GRP_FOREST, 1)) forest++;
+                    if (hasNeighborGrp(grp, w, h, c % w, c / w, GRP_ROCK, 1)) rock++;
+                }
+                int g = rock > forest ? GRP_ROCK : GRP_FOREST;
+                for (int c : cells) {
+                    if (trail != null && trail[c / w][c % w]) continue;
+                    if (dry && hasNeighborGrp(grp, w, h, c % w, c / w, GRP_WATER, 2)) continue;
+                    grp[c / w][c % w] = g;
+                }
+            }
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** Records the player's walkable area on the final tiles so deposits are only placed where they can be reached. */
+    private void markReachable(GeneratedMap map, int w, int h) {
+        boolean[][] walk = new boolean[h][w];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) walk[y][x] = map.overlay[y][x] == 0;
+        reachComp = new int[h][w];
+        components(walk, w, h, reachComp);
+        reachMain = reachComp[map.baseY[0]][map.baseX[0]];
+    }
+
+    private static boolean isWaterTile(int t) {
+        return (t >= 6 && t <= 8) || (t >= 25 && t <= 40) || (t >= 156 && t <= 172) || t >= 247;
+    }
+
+    /**
+     * After the last tile repairs: open cells that the player cannot reach and that are not on an island (small gaps
+     * left between trees, bushes or rocks) are filled with a TileRules-compatible bush, tree or boulder.
+     */
+    private void fillDeadPockets(GeneratedMap map, int w, int h) {
+        for (int pass = 0; pass < 2; pass++) {
+            markReachable(map, w, h);
+            boolean[][] walk = new boolean[h][w];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) walk[y][x] = map.overlay[y][x] == 0;
+            java.util.List<int[]> comps = components(walk, w, h, new int[h][w]);
+            boolean changed = false;
+            for (int[] cells : comps) {
+                int cx0 = cells[0] % w, cy0 = cells[0] / w;
+                if (reachComp[cy0][cx0] == reachMain || cells.length >= 30) continue;
+                boolean island = false;
+                for (int c : cells) {
+                    int x = c % w, y = c / w;
+                    for (int dy = -1; dy <= 1 && !island; dy++) for (int dx = -1; dx <= 1; dx++) {
+                        int nx = x + dx, ny = y + dy;
+                        if (nx >= 0 && nx < w && ny >= 0 && ny < h && isWaterTile(map.terrain[ny][nx] & 0xFF)) { island = true; break; }
+                    }
+                    if (island) break;
+                }
+                if (island) continue;
+                for (int c : cells) {
+                    int x = c % w, y = c / w;
+                    if (trail != null && trail[y][x]) continue;
+                    if (placeObstacle(map, w, h, x, y)) changed = true;
+                }
+            }
+            if (!changed) break;
+        }
+        markReachable(map, w, h);
+    }
+
+    private boolean placeObstacle(GeneratedMap map, int w, int h, int x, int y) {
+        int[][] pools = {BUSH_TILES, TREE_TILES, ROCK_GRASS};
+        byte[] marks = {-126, -124, -125};
+        for (int k = 0; k < pools.length; k++) {
+            for (int t : pools[k]) {
+                if ((t >= 63 && t <= 75) || (t >= 135 && t <= 155) || (t >= 180 && t <= 231)) {
+                    if (allNeighborsValid(map.terrain, w, h, x, y, t)) {
+                        map.terrain[y][x] = (byte) t;
+                        map.overlay[y][x] = marks[k];
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static void carveDisk(int[][] grp, int w, int h, int cx, int cy, int r, int val) {
