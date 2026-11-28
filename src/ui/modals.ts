@@ -241,6 +241,7 @@ export interface SettingsModalOptions {
   onCreateProfile: (name: string) => void;
   getCloud: () => CloudPanelState;
   onCloudLogin: (user: string, pass: string) => void;
+  onCloudRegister: (user: string, pass: string) => void;
   onCloudLogout: () => void;
   onCloudSave: () => void;
   onCloudLoad: () => void;
@@ -256,18 +257,30 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function renderCloudBlock(cloud: CloudPanelState): string {
+function renderCloudBlock(cloud: CloudPanelState, registerMode: boolean): string {
   const disabled = cloud.busy ? 'disabled' : '';
   if (!cloud.user) {
+    const confirmInput = registerMode
+      ? `<input id="cloud-pass2" class="profile-select" type="password" autocomplete="new-password" placeholder="Nhập lại mật khẩu" ${disabled} />`
+      : '';
     return `
       <div class="setting-block">
         <div class="setting-label">☁️ Tài khoản online (lưu save & bản đồ lên server)</div>
         <div class="profile-row">
           <input id="cloud-user" class="profile-select" autocomplete="username" placeholder="Tài khoản" ${disabled} />
-          <input id="cloud-pass" class="profile-select" type="password" autocomplete="current-password" placeholder="Mật khẩu" ${disabled} />
-          <button type="button" class="tb-btn pill" data-cloud-login ${disabled}>${cloud.busy ? 'Đang đăng nhập...' : 'Đăng nhập'}</button>
+          <input id="cloud-pass" class="profile-select" type="password" autocomplete="${registerMode ? 'new-password' : 'current-password'}" placeholder="Mật khẩu" ${disabled} />
+          ${confirmInput}
         </div>
-        <div class="profile-note">Đăng nhập để tiến trình chơi và bản đồ tự tạo được lưu lên server, chơi tiếp được trên thiết bị khác.</div>
+        <div class="setting-row-btns" style="margin-top:8px;">
+          ${
+            registerMode
+              ? `<button type="button" class="tb-btn pill" data-cloud-register ${disabled}>${cloud.busy ? 'Đang xử lý...' : 'Xác nhận đăng ký'}</button>
+                 <button type="button" class="tb-btn pill" data-cloud-mode="login" ${disabled}>Quay lại đăng nhập</button>`
+              : `<button type="button" class="tb-btn pill" data-cloud-login ${disabled}>${cloud.busy ? 'Đang xử lý...' : 'Đăng nhập'}</button>
+                 <button type="button" class="tb-btn pill" data-cloud-mode="register" ${disabled}>Đăng ký mới</button>`
+          }
+        </div>
+        <div class="profile-note">Chưa có tài khoản? Nhập tên (3–32 ký tự, không dấu) và mật khẩu (ít nhất 6 ký tự) rồi bấm "Đăng ký mới". Tiến trình chơi và bản đồ tự tạo sẽ được lưu lên server, chơi tiếp được trên thiết bị khác.</div>
       </div>`;
   }
   const last = cloud.lastSync ? new Date(cloud.lastSync).toLocaleString('vi-VN') : 'chưa lưu lần nào';
@@ -345,7 +358,7 @@ export function createSettingsModal(
             </div>
           </div>
 
-          ${renderCloudBlock(opts.getCloud())}
+          ${renderCloudBlock(opts.getCloud(), cloudRegisterMode)}
 
           <div class="setting-block">
             <div class="setting-label">👤 Tài khoản cục bộ (Lưu tiến trình & Bản đồ)</div>
@@ -383,15 +396,48 @@ export function createSettingsModal(
       if (profileSel.value) opts.onSwitchProfile(profileSel.value);
     });
 
-    container.querySelector<HTMLInputElement>('#cloud-pass')?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') submitCloudLogin();
-    });
+    // Re-rendering replaces the inputs: put back what was typed (passwords only via .value, never into markup).
+    const fields: Array<[string, keyof typeof cloudDraft]> = [
+      ['#cloud-user', 'user'],
+      ['#cloud-pass', 'pass'],
+      ['#cloud-pass2', 'pass2'],
+    ];
+    for (const [selector, key] of fields) {
+      const input = container.querySelector<HTMLInputElement>(selector);
+      if (!input) continue;
+      input.value = cloudDraft[key];
+      input.addEventListener('input', () => {
+        cloudDraft[key] = input.value;
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') (cloudRegisterMode ? submitCloudRegister : submitCloudLogin)();
+      });
+    }
+    if (opts.getCloud().user) {
+      cloudDraft = { user: '', pass: '', pass2: '' };
+      cloudRegisterMode = false;
+    }
   };
 
+  let cloudRegisterMode = false;
+  let cloudDraft = { user: '', pass: '', pass2: '' };
+
   const submitCloudLogin = () => {
-    const user = container.querySelector<HTMLInputElement>('#cloud-user')?.value.trim() ?? '';
-    const pass = container.querySelector<HTMLInputElement>('#cloud-pass')?.value ?? '';
-    if (user && pass) opts.onCloudLogin(user, pass);
+    const user = cloudDraft.user.trim();
+    if (user && cloudDraft.pass) opts.onCloudLogin(user, cloudDraft.pass);
+  };
+
+  const submitCloudRegister = () => {
+    const user = cloudDraft.user.trim();
+    if (!user || !cloudDraft.pass) {
+      window.alert('Nhập tên tài khoản và mật khẩu muốn đăng ký.');
+      return;
+    }
+    if (cloudDraft.pass !== cloudDraft.pass2) {
+      window.alert('Mật khẩu nhập lại không khớp.');
+      return;
+    }
+    opts.onCloudRegister(user, cloudDraft.pass);
   };
 
   container.addEventListener('click', (e) => {
@@ -440,6 +486,18 @@ export function createSettingsModal(
     }
     if (target.closest('[data-cloud-login]')) {
       submitCloudLogin();
+      return;
+    }
+    if (target.closest('[data-cloud-register]')) {
+      submitCloudRegister();
+      return;
+    }
+    const modeBtn = target.closest<HTMLElement>('[data-cloud-mode]');
+    if (modeBtn) {
+      cloudRegisterMode = modeBtn.dataset.cloudMode === 'register';
+      cloudDraft.pass2 = '';
+      render();
+      container.querySelector<HTMLInputElement>(cloudRegisterMode ? '#cloud-pass2' : '#cloud-pass')?.focus();
       return;
     }
     if (target.closest('[data-cloud-save]')) {

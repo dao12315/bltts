@@ -19,7 +19,9 @@ export interface CloudSyncState {
 export class CloudError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    /** Sign-up was refused because the server requires an invite code. */
+    readonly needInvite = false
   ) {
     super(message);
   }
@@ -81,17 +83,25 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
   }
   if (!res.ok) {
     if (res.status === 401 && token) logout();
-    throw new CloudError(data.error || `Lỗi server (${res.status}).`, res.status);
+    throw new CloudError(data.error || `Lỗi server (${res.status}).`, res.status, data.needInvite === true);
   }
   return data as T;
 }
 
-export async function login(user: string, pass: string): Promise<CloudSession> {
-  const data = await request<{ user: string; token: string }>('POST', '/login', { user: user.trim(), pass });
+function startSession(data: { user: string; token: string }): CloudSession {
   const session = { user: data.user, token: data.token };
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   localStorage.removeItem(SYNC_KEY);
   return session;
+}
+
+export async function login(user: string, pass: string): Promise<CloudSession> {
+  return startSession(await request('POST', '/login', { user: user.trim(), pass }));
+}
+
+/** Creates the account on the server and signs it in. */
+export async function register(user: string, pass: string, invite?: string): Promise<CloudSession> {
+  return startSession(await request('POST', '/register', { user: user.trim(), pass, invite }));
 }
 
 function requireSession(): CloudSession {

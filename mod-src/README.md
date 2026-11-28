@@ -16,24 +16,16 @@ The other `CustomMap*` classes in the jar have no sources here.
 
 ## Online saves (Vercel)
 
-`api/login.js` and `api/save.js` store each account's save bundle (including the custom map list `BLTSCustomMaps`)
-in a Supabase table, one row per account. Create the table once in Supabase → SQL Editor:
-
-```sql
-create table if not exists public.bolac_saves (
-  username   text primary key,
-  bundle     jsonb not null,
-  updated_at timestamptz not null default now()
-);
--- No policies on purpose: only the server key used by the Vercel functions can read or write.
-alter table public.bolac_saves enable row level security;
-```
-
-Then set these in Vercel → Settings → Environment Variables and redeploy:
+Players sign up in the settings panel (`api/register.js`), sign in (`api/login.js`) and sync their save bundle,
+including the custom map list `BLTSCustomMaps` (`api/save.js`). Accounts and saves live in Supabase: run
+`supabase/schema.sql` once in Supabase → SQL Editor (it is safe to run again), then set these in Vercel →
+Settings → Environment Variables and redeploy:
 
 | Variable | Value |
 | --- | --- |
-| `BOLAC_ACCOUNTS` | `user1:pass1,user2:pass2,user3:pass3` |
 | `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
 | `SUPABASE_SECRET_KEY` | secret key `sb_secret_...` (or the legacy `service_role` key as `SUPABASE_SERVICE_ROLE_KEY`) |
-| `SUPABASE_SAVES_TABLE` (optional) | defaults to `bolac_saves` |
+| `BOLAC_INVITE_CODE` (optional) | when set, sign-up asks for this code |
+
+Reset a password: `node scripts/hash-password.mjs "new password"`, then run the `update` shown at the end of
+`supabase/schema.sql`.

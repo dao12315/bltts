@@ -1,43 +1,85 @@
 // Shared helpers for the cloud-save serverless functions (files starting with "_" are not routes on Vercel).
 //
-// Required environment variables (Vercel → Project → Settings → Environment Variables):
-//   BOLAC_ACCOUNTS               "user1:pass1,user2:pass2,user3:pass3"   – the allowed accounts
-//   SUPABASE_URL                 https://<project-ref>.supabase.co
-//   SUPABASE_SECRET_KEY          secret key (sb_secret_...) or legacy service_role key – server only, never in the client
-// Optional:
-//   SUPABASE_SAVES_TABLE         defaults to bolac_saves (see mod-src/README.md for the SQL)
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+// Environment variables (Vercel → Project → Settings → Environment Variables):
+//   SUPABASE_URL           https://<project-ref>.supabase.co                                   (required)
+//   SUPABASE_SECRET_KEY    secret key sb_secret_... (or legacy SUPABASE_SERVICE_ROLE_KEY)      (required, server only)
+//   BOLAC_INVITE_CODE      when set, sign-up requires this code                                (optional)
+// Tables: see supabase/schema.sql.
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_SAVE_BYTES = 2 * 1024 * 1024;
+const ACCOUNTS_TABLE = 'bolac_accounts';
+const SAVES_TABLE = 'bolac_saves';
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
+
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export function config() {
-  const accounts = new Map();
-  for (const entry of (process.env.BOLAC_ACCOUNTS || '').split(',')) {
-    const sep = entry.indexOf(':');
-    if (sep <= 0) continue;
-    const user = entry.slice(0, sep).trim();
-    const pass = entry.slice(sep + 1).trim();
-    if (/^[A-Za-z0-9_-]{1,32}$/.test(user) && pass) accounts.set(user, pass);
-  }
   return {
-    accounts,
     // Also accept the names set by Vercel's Supabase integration.
     supabaseUrl: (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, ''),
     supabaseKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '',
-    table: process.env.SUPABASE_SAVES_TABLE || 'bolac_saves',
+    inviteCode: (process.env.BOLAC_INVITE_CODE || '').trim(),
   };
 }
 
 export function isConfigured(cfg) {
-  return cfg.accounts.size > 0 && !!cfg.supabaseUrl && !!cfg.supabaseKey;
+  return !!cfg.supabaseUrl && !!cfg.supabaseKey;
 }
 
-export const NOT_CONFIGURED_MESSAGE = 'Server chưa cấu hình lưu trữ online (BOLAC_ACCOUNTS, SUPABASE_URL, SUPABASE_SECRET_KEY).';
+export const NOT_CONFIGURED_MESSAGE = 'Server chưa cấu hình lưu trữ online (SUPABASE_URL, SUPABASE_SECRET_KEY).';
 
-function secret(cfg) {
-  // Derived from the deployment's secrets so no extra variable is needed; changing either invalidates sessions.
-  return createHash('sha256').update(`bolac-session:${cfg.supabaseKey}:${process.env.BOLAC_ACCOUNTS || ''}`).digest();
+// ---------- accounts ----------
+
+/** Lower-cases the name so "An" and "an" are the same account. Returns null when invalid. */
+export function normalizeUsername(raw) {
+  const user = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return /^[a-z0-9_-]{3,32}$/.test(user) ? user : null;
+}
+
+export function passwordProblem(pass) {
+  if (typeof pass !== 'string' || pass.length < 6) return 'Mật khẩu cần ít nhất 6 ký tự.';
+  if (pass.length > 128) return 'Mật khẩu quá dài (tối đa 128 ký tự).';
+  return null;
+}
+
+function scryptAsync(pass, salt, params) {
+  return new Promise((resolve, reject) =>
+    scrypt(pass, salt, params.keylen, { N: params.N, r: params.r, p: params.p, maxmem: 64 * 1024 * 1024 }, (err, key) =>
+      err ? reject(err) : resolve(key)
+    )
+  );
+}
+
+/** Format: scrypt$N$r$p$<salt base64url>$<hash base64url> */
+export async function hashPassword(pass) {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(pass, salt, SCRYPT);
+  return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64url'), hash.toString('base64url')].join('$');
+}
+
+export async function verifyPassword(pass, stored) {
+  const parts = typeof stored === 'string' ? stored.split('$') : [];
+  if (parts.length !== 6 || parts[0] !== 'scrypt') {
+    // Unknown user or malformed hash: spend the same time so failures look alike.
+    await scryptAsync(String(pass), 'timing-equaliser', SCRYPT);
+    return false;
+  }
+  const [, n, r, p, salt, hash] = parts;
+  const expected = Buffer.from(hash, 'base64url');
+  const actual = await scryptAsync(String(pass), Buffer.from(salt, 'base64url'), {
+    N: Number(n),
+    r: Number(r),
+    p: Number(p),
+    keylen: expected.length,
+  });
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 function safeEqual(a, b) {
@@ -46,10 +88,30 @@ function safeEqual(a, b) {
   return timingSafeEqual(ha, hb);
 }
 
-export function checkPassword(cfg, user, pass) {
-  const expected = cfg.accounts.get(user);
-  // Compare even for unknown users so response time does not reveal which accounts exist.
-  return safeEqual(expected ?? '\u0000no-account', pass ?? '') && expected !== undefined;
+export function inviteAccepted(cfg, code) {
+  return !cfg.inviteCode || safeEqual(cfg.inviteCode, typeof code === 'string' ? code.trim() : '');
+}
+
+export async function findPasswordHash(cfg, user) {
+  const rows = await supabase(cfg, 'GET', ACCOUNTS_TABLE, `?username=eq.${encodeURIComponent(user)}&select=password_hash`);
+  return Array.isArray(rows) && rows[0] ? rows[0].password_hash : null;
+}
+
+/** Inserts the account; throws HttpError(409) when the name is taken. */
+export async function createAccount(cfg, user, passwordHash) {
+  try {
+    await supabase(cfg, 'POST', ACCOUNTS_TABLE, '', { username: user, password_hash: passwordHash }, 'return=minimal');
+  } catch (err) {
+    if (err.code === '23505') throw new HttpError(409, 'Tên tài khoản đã có người dùng.');
+    throw err;
+  }
+}
+
+// ---------- sessions ----------
+
+function secret(cfg) {
+  // Derived from the server key so no extra variable is needed; rotating the key signs everyone out.
+  return createHash('sha256').update(`bolac-session:${cfg.supabaseKey}`).digest();
 }
 
 export function issueToken(cfg, user) {
@@ -70,12 +132,13 @@ export function userFromRequest(cfg, req) {
   if (!safeEqual(sig, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (typeof data.u !== 'string' || !cfg.accounts.has(data.u) || !(data.exp > Date.now())) return null;
-    return data.u;
+    return typeof data.u === 'string' && data.exp > Date.now() ? data.u : null;
   } catch {
     return null;
   }
 }
+
+// ---------- http ----------
 
 export function sendJson(res, status, body) {
   res.statusCode = status;
@@ -97,14 +160,16 @@ export async function readJsonBody(req) {
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
 }
 
-/** Calls Supabase's REST API (PostgREST) with the server key. */
-async function supabase(cfg, method, query, body, prefer) {
+// ---------- supabase ----------
+
+/** Calls Supabase's REST API (PostgREST) with the server key. Errors carry Postgres' `code`. */
+async function supabase(cfg, method, table, query, body, prefer) {
   const headers = { apikey: cfg.supabaseKey, Accept: 'application/json' };
   // Legacy service_role keys are JWTs and go in Authorization too; new sb_secret_ keys only use the apikey header.
   if (cfg.supabaseKey.startsWith('eyJ')) headers.Authorization = `Bearer ${cfg.supabaseKey}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (prefer) headers.Prefer = prefer;
-  const res = await fetch(`${cfg.supabaseUrl}/rest/v1/${encodeURIComponent(cfg.table)}${query}`, {
+  const res = await fetch(`${cfg.supabaseUrl}/rest/v1/${table}${query}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -118,18 +183,20 @@ async function supabase(cfg, method, query, body, prefer) {
   }
   if (!res.ok) {
     const missingTable = data?.code === '42P01' || data?.code === 'PGRST205';
-    throw new Error(
+    const err = new Error(
       missingTable
-        ? `Supabase table "${cfg.table}" does not exist: run the SQL from mod-src/README.md.`
-        : `Supabase ${method} failed (${res.status}): ${data?.message || 'unknown error'}`
+        ? `Supabase table "${table}" does not exist: run supabase/schema.sql.`
+        : `Supabase ${method} ${table} failed (${res.status}): ${data?.message || 'unknown error'}`
     );
+    err.code = data?.code;
+    throw err;
   }
   return data;
 }
 
 /** Returns { bundle, updatedAt } for the user, or null when nothing is saved yet. */
 export async function readSave(cfg, user) {
-  const rows = await supabase(cfg, 'GET', `?username=eq.${encodeURIComponent(user)}&select=bundle,updated_at`);
+  const rows = await supabase(cfg, 'GET', SAVES_TABLE, `?username=eq.${encodeURIComponent(user)}&select=bundle,updated_at`);
   const row = Array.isArray(rows) ? rows[0] : null;
   // Postgres returns "...+00:00"; normalise to the ISO form the client stored after saving.
   return row ? { bundle: row.bundle, updatedAt: new Date(row.updated_at).toISOString() } : null;
@@ -137,7 +204,14 @@ export async function readSave(cfg, user) {
 
 /** Inserts or replaces the user's save in one request. */
 export async function writeSave(cfg, user, bundle, updatedAt) {
-  await supabase(cfg, 'POST', '?on_conflict=username', { username: user, bundle, updated_at: updatedAt }, 'resolution=merge-duplicates,return=minimal');
+  await supabase(
+    cfg,
+    'POST',
+    SAVES_TABLE,
+    '?on_conflict=username',
+    { username: user, bundle, updated_at: updatedAt },
+    'resolution=merge-duplicates,return=minimal'
+  );
 }
 
 /** Accepts only the save bundle format produced by the web player. */

@@ -1,4 +1,14 @@
-import { checkPassword, config, isConfigured, issueToken, NOT_CONFIGURED_MESSAGE, readJsonBody, sendJson } from './_lib.js';
+import {
+  config,
+  findPasswordHash,
+  isConfigured,
+  issueToken,
+  normalizeUsername,
+  NOT_CONFIGURED_MESSAGE,
+  readJsonBody,
+  sendJson,
+  verifyPassword,
+} from './_lib.js';
 
 /** POST /api/login  { user, pass } → { user, token } */
 export default async function handler(req, res) {
@@ -11,10 +21,15 @@ export default async function handler(req, res) {
   } catch {
     return sendJson(res, 400, { error: 'Dữ liệu gửi lên không hợp lệ.' });
   }
-  const user = typeof body?.user === 'string' ? body.user.trim() : '';
-  const pass = typeof body?.pass === 'string' ? body.pass : '';
-  if (!checkPassword(cfg, user, pass)) {
-    return sendJson(res, 401, { error: 'Sai tài khoản hoặc mật khẩu.' });
+  const user = normalizeUsername(body?.user);
+  try {
+    const stored = user ? await findPasswordHash(cfg, user) : null;
+    if (!(await verifyPassword(body?.pass ?? '', stored)) || !user) {
+      return sendJson(res, 401, { error: 'Sai tài khoản hoặc mật khẩu.' });
+    }
+    return sendJson(res, 200, { user, token: issueToken(cfg, user) });
+  } catch (err) {
+    console.error('[cloud-login]', err);
+    return sendJson(res, 502, { error: 'Không kết nối được Supabase, thử lại sau.' });
   }
-  return sendJson(res, 200, { user, token: issueToken(cfg, user) });
 }

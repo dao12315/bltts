@@ -1,6 +1,7 @@
 import './styles.css';
 import {
   CloudError,
+  type CloudSession,
   getSession,
   getSyncState,
   hashBundle,
@@ -8,6 +9,7 @@ import {
   logout as cloudLogout,
   pullSave,
   pushSave,
+  register as cloudRegister,
   setSyncState,
 } from './cloud/cloudSave';
 import { buildCodeLookup, loadKeyBindings } from './controls/keymap';
@@ -451,32 +453,20 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
     })();
   },
   getCloud: () => ({ user: getSession()?.user ?? null, lastSync: getSyncState()?.updatedAt ?? null, busy: cloudBusy }),
-  onCloudLogin: (user, pass) =>
+  onCloudLogin: (user, pass) => void withCloudBusy(async () => afterSignIn(await cloudLogin(user, pass))),
+  onCloudRegister: (user, pass) =>
     void withCloudBusy(async () => {
-      const session = await cloudLogin(user, pass);
-      startupCheckDone = true;
-      const remote = await pullSave();
-      if (remote.bundle) {
-        const when = remote.updatedAt ? new Date(remote.updatedAt).toLocaleString('vi-VN') : '';
-        if (window.confirm(`Tải tiến trình của "${session.user}" đã lưu trên server (${when})? Dữ liệu chơi trên máy này sẽ được thay thế.`)) {
-          await applyServerSave(remote.bundle, remote.updatedAt);
-          return;
-        }
-        showToast(`Đã đăng nhập "${session.user}". Lần lưu tới sẽ ghi đè bản trên server.`);
-        return;
+      let session: CloudSession;
+      try {
+        session = await cloudRegister(user, pass);
+      } catch (err) {
+        if (!(err instanceof CloudError && err.needInvite)) throw err;
+        const invite = window.prompt('Server yêu cầu mã mời để đăng ký. Nhập mã mời:');
+        if (!invite) return;
+        session = await cloudRegister(user, pass, invite);
       }
-      const appId = runtime.getAppId();
-      const keepLocal = window.confirm(
-        `Tài khoản "${session.user}" chưa có dữ liệu trên server.\nOK: dùng tiến trình đang có trên máy này.\nHủy: bắt đầu mới từ đầu.`
-      );
-      if (!keepLocal && appId) {
-        const fresh: SaveFileBundle = { format: 'bolac-rms-v1', exportedAt: new Date().toISOString(), appId, records: {} };
-        await pushSave(fresh);
-        await applyServerSave(fresh, getSyncState()?.updatedAt ?? null);
-        return;
-      }
-      const uploaded = await uploadIfChanged(true);
-      showToast(uploaded ? `Đã đăng nhập "${session.user}" và lưu tiến trình hiện tại lên server.` : `Đã đăng nhập "${session.user}".`);
+      showToast(`Đã tạo tài khoản "${session.user}".`);
+      await afterSignIn(session);
     }),
   onCloudSave: () =>
     void withCloudBusy(async () => {
@@ -507,6 +497,33 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
       showToast('Đã đăng xuất.');
     }),
 });
+
+/** After login or sign-up: load the account's server save, or seed it from this device / a fresh start. */
+async function afterSignIn(session: CloudSession): Promise<void> {
+  startupCheckDone = true;
+  const remote = await pullSave();
+  if (remote.bundle) {
+    const when = remote.updatedAt ? new Date(remote.updatedAt).toLocaleString('vi-VN') : '';
+    if (window.confirm(`Tải tiến trình của "${session.user}" đã lưu trên server (${when})? Dữ liệu chơi trên máy này sẽ được thay thế.`)) {
+      await applyServerSave(remote.bundle, remote.updatedAt);
+      return;
+    }
+    showToast(`Đã đăng nhập "${session.user}". Lần lưu tới sẽ ghi đè bản trên server.`);
+    return;
+  }
+  const appId = runtime.getAppId();
+  const keepLocal = window.confirm(
+    `Tài khoản "${session.user}" chưa có dữ liệu trên server.\nOK: dùng tiến trình đang có trên máy này.\nHủy: bắt đầu mới từ đầu.`
+  );
+  if (!keepLocal && appId) {
+    const fresh: SaveFileBundle = { format: 'bolac-rms-v1', exportedAt: new Date().toISOString(), appId, records: {} };
+    await pushSave(fresh);
+    await applyServerSave(fresh, getSyncState()?.updatedAt ?? null);
+    return;
+  }
+  const uploaded = await uploadIfChanged(true);
+  showToast(uploaded ? `Đã đăng nhập "${session.user}" và lưu tiến trình hiện tại lên server.` : `Đã đăng nhập "${session.user}".`);
+}
 
 void ensureDefaultProfile().then((res) => {
   activeProfileId = res.activeId;
