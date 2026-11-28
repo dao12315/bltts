@@ -33,6 +33,10 @@ end $$;
 alter table public.bolac_accounts enable row level security;
 alter table public.bolac_saves enable row level security;
 
+-- The Vercel functions use the secret key, i.e. the service_role. Projects that do not auto-grant new tables to
+-- the Data API roles need this explicitly; anon and authenticated get nothing.
+grant select, insert, update, delete on public.bolac_accounts, public.bolac_saves to service_role;
+
 -- ---------------------------------------------------------------------------
 -- Admin snippets (run on their own when needed):
 --

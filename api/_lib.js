@@ -183,10 +183,13 @@ async function supabase(cfg, method, table, query, body, prefer) {
   }
   if (!res.ok) {
     const missingTable = data?.code === '42P01' || data?.code === 'PGRST205';
+    const noPrivilege = data?.code === '42501';
     const err = new Error(
       missingTable
         ? `Supabase table "${table}" does not exist: run supabase/schema.sql.`
-        : `Supabase ${method} ${table} failed (${res.status}): ${data?.message || 'unknown error'}`
+        : noPrivilege
+          ? `Supabase refused access to "${table}": check SUPABASE_SECRET_KEY is the secret/service_role key and run supabase/schema.sql (grants).`
+          : `Supabase ${method} ${table} failed (${res.status}): ${data?.message || 'unknown error'}`
     );
     err.code = data?.code;
     throw err;
