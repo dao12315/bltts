@@ -70,7 +70,7 @@ public final class MapValidator {
                             }
                         }
 
-                        // 2. TileRules seam check
+                        // 2. Seam check: neighbouring tiles must share their corner materials (WangTiles)
                         int seams = countInvalidSeams(m);
                         if (seams > 0) { totalInvalidSeams += seams; ok = false; }
 
@@ -164,7 +164,7 @@ public final class MapValidator {
 
         System.out.println("=== MAP VALIDATOR REPORT (" + totalMaps + " maps: 5x6x7 x " + seeds + " seeds) ===");
         System.out.println("Failed maps: " + failedMaps + " / " + totalMaps);
-        System.out.println("Invalid TileRules seams: " + totalInvalidSeams);
+        System.out.println("Corner seams (WangTiles) + tiles outside the ground sets: " + totalInvalidSeams);
         System.out.println("Noisy maps (>=1%): " + totalNoisyMaps);
         System.out.println("Small lakes (<12): " + totalSmallLakes + ", Small islands (<20): " + totalSmallIslands + ", Single water: " + totalSingleWater);
         System.out.println("Disconnected bases: " + totalDisconnectedBases + ", Base obstacles: " + totalBaseObstacles + ", Res imbalance: " + totalResImbalance);
@@ -176,20 +176,10 @@ public final class MapValidator {
             cnt96 > 0 ? (sum96Ns / 1e6) / cnt96 : 0.0, max96Ns / 1e6);
     }
 
+    /** Edges whose shared corners differ, plus tiles the generator must not use (cliffs, odd reed pieces). */
     private static int countInvalidSeams(GeneratedMap m) {
-        int bad = 0;
-        for (int y = 0; y < m.h; y++) {
-            for (int x = 0; x < m.w; x++) {
-                int ta = m.tileAt(x, y);
-                for (int d = 0; d < 4; d++) {
-                    int nx = x + DX4[d], ny = y + DY4[d];
-                    if (nx >= 0 && nx < m.w && ny >= 0 && ny < m.h) {
-                        if (!TileRules.isAllowed(d, ta, m.tileAt(nx, ny))) bad++;
-                    }
-                }
-            }
-        }
-        return bad;
+        int[] r = WangTiles.countSeams(m.terrain, m.w, m.h);
+        return r[0] + r[1];
     }
 
     private static double noisyPct(GeneratedMap m) {

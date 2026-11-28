@@ -10,4 +10,14 @@ public class f {
     public short[][] modRes() {
         return null;
     }
+
+    /** Collision layer c[y][x] (0 open, -124 tree, -125 boulder, -126 blocked, other values: objects). */
+    public byte[][] modMap() {
+        return null;
+    }
+
+    /** Spawns an animal (kind 0 boar, 1 tiger, 2 deer) on open land; returns its slot or -1. */
+    public int modAnimalSpawn(int kind, int x, int y, int p) {
+        return -1;
+    }
 }

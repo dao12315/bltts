@@ -31,6 +31,9 @@ public final class GenParams {
     public int resIdx = 1;   // 0=low, 1=med, 2=high
     public int diff = 0;     // 0=easy, 1=hard
     public int seed = 1337;
+    /** Optional fixed base positions ([0] = player); null lets the generator use its own corners. */
+    public int[] baseX;
+    public int[] baseY;
 
     public static int[] shapeDimensions(int shapeIdx) {
         switch (shapeIdx) {

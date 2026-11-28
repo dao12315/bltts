@@ -55,4 +55,33 @@ Tài liệu này tổng hợp từ dữ liệu thật của game (`f.aN()`, `f.a
 - **Rừng**: luôn kết hợp **cây (`180..231`)** ở lõi/thân cụm và **bụi rậm (`135..155`)** bao quanh chân cây, tạo cụm tự nhiên thay vì cây đơn lẻ.
 - **Hồ/Biển**: lõi là `6` (nước sâu), bao ngoài bằng dải chuyển tiếp `25..40` và điểm xuyết lau sậy/hoa súng `156..172` sát bờ hoặc trong lòng hồ.
 - **Vách đá & tảng đá**: vách đá (`41..62`) đi thành **dãy liên tục** (chiều dài ≥ 3–10 ô, không đứng 1 ô lẻ), xung quanh chân vách rải cụm tảng đá `63..75` (trên cỏ) hoặc `115..127` (trên cát).
-- **Bảng luật kề**: đã trích xuất đầy đủ **24,272 cặp kề (N, E, S, W)** từ 12 map gốc vào [TileRules.java](TileRules.java).
+- **Bảng luật kề**: đã trích xuất đầy đủ **24,272 cặp kề (N, E, S, W)** từ 12 map gốc vào [TileRules.java](TileRules.java). Đây là dữ liệu tham khảo: một cặp chưa từng xuất hiện trong 12 map vẫn có thể khớp hình, nên bộ sinh và validator không dùng nó để kiểm mép nữa (xem mục 4).
+
+## 4. Ghép ô theo góc ([WangTiles.java](WangTiles.java))
+
+Đo trên điểm ảnh của từng ô (vẽ bằng dữ liệu thật của game, phân loại màu cỏ/cát/nước ở 4 góc và dọc 4 mép): các ô `9..24` (cỏ↔cát) và `25..40` (cỏ↔nước) là **ô góc (Wang corner)**. Mỗi góc của ô 22×16 là một chất liệu, và đường ranh luôn cắt mép ô ở **đúng điểm giữa** (x = 11, y = 8, lệch ≤ 1 px). Vì vậy, hai ô đặt cạnh nhau khớp liền **khi và chỉ khi** hai góc trên mép chung có cùng chất liệu.
+
+| Góc là cát/nước (TB = tây bắc, ĐB, ĐN, TN) | Cỏ↔cát | Cỏ↔nước | Đi được |
+| --- | --- | --- | --- |
+| một góc ĐN / TN / ĐB / TB | `9` / `10` / `11` / `12` | `25` / `26` / `27` / `28` | có |
+| ba góc, chừa cỏ ở ĐN / TN / ĐB / TB | `13` / `14` / `15` / `16` | `29` / `30` / `31` / `32` | cát có, nước không |
+| nửa tây / nửa đông / nửa nam / nửa bắc | `17,21` / `18,22` / `19,23` / `20,24` | `33,37` / `34,38` / `35,39` / `36,40` | cát có, nước không |
+| cả 4 góc | `3` (+ `4,5`, `128..134`) | `6` (+ `7,8`, súng/lau `168..172`) | cát có, nước không |
+
+- **Không có ô** cho 2 mẫu chéo (TB+ĐN hoặc ĐB+TN) và **không có ô cát↔nước**: một ô chỉ được trộn cỏ với đúng một chất liệu khác.
+- **Vật thể đứng trên nền đặc**: bụi `135..155`, đá `63..75`, hoa/cỏ/sỏi `76..114`, mỏ `175..179` và cây cần đủ 4 góc cỏ; đá `115..127` cần 4 góc cát. Riêng cây **`225..229` (cọ) tự vẽ kèm một mảng cát**: đặt trên cỏ sẽ lòi ra ô vuông cát, nên chỉ được trồng trên ô cát đặc.
+- **Lau sậy ven bờ** `160, 161` là biến thể của bờ nửa nam (`35/39`), còn `162` của bờ nửa bắc (`36/40`). Lau che mất đường bờ nên mép lệch vài pixel mà nhìn vẫn liền. Các ô lau khác (`156..159, 163..167`) có mép lệch rõ, nên không dùng.
+- **Vách đá `41..62` không phải bộ ô góc**: các ô cạnh đứng (`49, 50, 54, 55`) đặt cột đá ở giữa ô, góc ô vẫn là cỏ. Bộ sinh không dùng vách đá; đồi đá chỉ gồm tảng đá đứng riêng.
+
+**Thuật toán (dual grid).** Chất liệu được đặt trên **lưới đỉnh** (w+1)×(h+1), không đặt trên ô. Mỗi ô lấy 4 đỉnh của nó làm 4 góc rồi tra bảng trên. Hai ô kề nhau dùng chung 2 đỉnh, nên không thể lệch mép.
+
+1. Một đỉnh là **nước** nếu có ô nước chạm vào nó. Đỉnh là **cỏ** nếu có ô rừng chạm vào (cây đứng trên cỏ). Đỉnh là **cát** nếu có ô cát chạm vào. Còn lại là cỏ.
+2. Sửa các mẫu không có ô:
+   - Cặp nước chéo trong một ô: rút nước ở đỉnh hở hơn. Nước chỉ giảm nên không bao giờ chặn đường.
+   - Ô vừa có góc cát vừa có góc nước: các góc cát thành bờ cỏ.
+   - Cặp cát chéo: nối liền nếu được, không thì bỏ một góc.
+
+   Mỗi vòng sửa chỉ thay đổi theo một chiều, nên luôn dừng.
+3. Ô có 4 góc giống nhau nhận nền đặc, trang trí hoặc vật thể; các ô còn lại nhận ô chuyển tiếp theo mặt nạ 4 bit.
+
+Nhờ cách này, bộ sinh không còn phải làm mượt mạnh các hình như khi ghép theo ô: trước đây cát phải cách nước 3 ô, rừng phải cách cát 2 ô, và các bậc bờ bị gặm thành đường chéo 45°. Giờ dải cát, bờ hồ và mép rừng giữ được hình tự nhiên.

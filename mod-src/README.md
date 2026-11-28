@@ -9,19 +9,30 @@ bash mod-src/build-jar.sh   # needs a JDK: compiles with --release 8 and updates
 - `custommap/CustomMapBridge.java` – wraps the original bytecode bridge (renamed to `CustomMapBridgeRaw` on the first
   build) and fixes generated maps: counts spawned units/buildings and leaves the game's loading state, otherwise the
   match was won instantly.
+- `custommap/CustomMapTerrain.java` – terrain of the in-game random map. `tools/PatchMapGen.java` redirects both calls
+  of `CustomMapGen.generateTerrain` (new map, restoring a save) to it, so the game uses `MapGenerator` with the bases
+  where `CustomMapGen` builds them. A game saved with the old generator is detected from its collision layer and keeps
+  the old terrain (`generateTerrain` is made public for that).
 - `stubs/f.java` – compile-only stub of the obfuscated game class; never packaged.
 - `tools/RenameClass.java` – renames a class inside its own `.class` file.
+- `tools/PatchMapGen.java` – the `CustomMapGen.class` bytecode patch above (only appends constants; no-op once applied).
 
-The other `CustomMap*` classes in the jar have no sources here.
+The other `CustomMap*` classes in the jar (`Menu`, `Store`, `Config`, `Gen`) have no sources here.
 
-The generator core in `custommap/` (`MapGenerator`, `MapValidator`, `MapRenderer`) runs on a desktop JVM. In the game trees, bushes,
-cliffs and boulders can never be removed, so the generator lays out trails, forest passages and rock passes itself;
-`PassabilityAudit` measures that on 450 maps (reachable land, enclosed clearings, route width, unreachable deposits):
+The generator core in `custommap/` (`MapGenerator`, `GenParams`, `GeneratedMap`, `HabitatTable`, `WangTiles`) is
+packaged into the jar and also runs on a desktop JVM with `MapValidator`, `MapRenderer` and `PassabilityAudit`.
+Tiles are picked from the materials at their four corners (dual grid, see `custommap/TILES.md` section 4), so
+neighbouring tiles always join. In the game trees, bushes, cliffs and boulders can never be removed, so the generator
+lays out trails, forest passages and rock passes itself; `PassabilityAudit` measures that on 450 maps (reachable land,
+enclosed clearings, route width, unreachable deposits) and `MapValidator` checks seams, water, bases and animals:
 
 ```bash
-cd mod-src/custommap && javac -d /tmp/mapgen GenParams.java GeneratedMap.java HabitatTable.java TileRules.java MapGenerator.java MapValidator.java PassabilityAudit.java
+cd mod-src/custommap && javac -d /tmp/mapgen GenParams.java GeneratedMap.java HabitatTable.java WangTiles.java MapGenerator.java MapValidator.java PassabilityAudit.java
 java -cp /tmp/mapgen PassabilityAudit 5 && java -cp /tmp/mapgen MapValidator 2
 ```
+
+`TileRules.java` holds the tile adjacencies seen in the 12 original maps; it is reference data and no longer used
+by the generator or the validator.
 
 ## Online saves (Vercel)
 

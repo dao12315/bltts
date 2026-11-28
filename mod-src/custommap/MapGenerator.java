@@ -21,7 +21,9 @@ public final class MapGenerator {
     private static final int[] ROCK_GRASS = {63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75};
     private static final int[] ROCK_SAND = {115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127};
     private static final int[] BUSH_TILES = {135, 136, 137, 138, 139, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155};
-    private static final int[] TREE_TILES = {184, 185, 186, 187, 192, 193, 194, 195, 200, 201, 202, 203, 205, 206, 207, 208, 209, 210, 218, 219, 220, 221, 222, 223, 224, 227, 230, 231};
+    private static final int[] TREE_TILES = {184, 185, 186, 187, 192, 193, 194, 195, 200, 201, 202, 203, 205, 206, 207, 208, 209, 210, 218, 219, 220, 221, 222, 223, 224, 230, 231};
+    /** Palms drawn with their own patch of sand: only for full sand tiles. */
+    private static final int[] TREE_SAND = {225, 226, 227, 228, 229};
     private static final int[] LILYPAD_TILES = {169, 170, 171, 172};
 
     private static final int[] DX4 = {0, 1, 0, -1};
@@ -141,93 +143,29 @@ public final class MapGenerator {
             cleanupWaterPinchesOnly(grp, w, h);
         }
 
-        // 8. Smooth sand/grass protrusions & enforce buffers
+        // 8. Sand specks and shore buffers (the corner autotile draws any outline, so shapes stay natural)
         smoothSandAndGrassProtrusions(grp, w, h);
         removeSmallComponents(grp, w, h, GRP_WATER, 12, GRP_GRASS);
         // 8b. Re-link or fill clearings the water cleanups may have cut off (never touches water)
         linkOrFillPockets(p, map, grp, w, h, trailFill(p), true);
         map.grazingMeadows = countGrazingMeadows(grp, w, h, HabitatTable.maxWaterDistForBiome(p.biome));
 
-        // 9. Autotile terrain[][] & overlay[][] using TileRules-verified masks
+        // 9. Autotile from tile corners (dual grid): neighbouring tiles share corners, so no seam is possible
         autotile(p, grp, map.terrain, map.overlay, w, h);
-
-        // 9b. Targeted grp repair if any 0..40 transition seam remains (~0.9% of maps)
-        for (int fixPass = 0; fixPass < 4; fixPass++) {
-            boolean changed = false;
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    int ta = map.terrain[y][x] & 0xFF;
-                    if (ta > 40) continue;
-                    boolean bad = false;
-                    for (int d = 0; d < 4; d++) {
-                        int nx = x + DX4[d], ny = y + DY4[d];
-                        if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
-                            int tb = map.terrain[ny][nx] & 0xFF;
-                            if (tb <= 40 && !TileRules.isAllowed(d, ta, tb)) { bad = true; break; }
-                        }
-                    }
-                    if (bad) {
-                        boolean nearWat = (ta >= 25 && ta <= 40) || ta == 6;
-                        if (!nearWat && ta == 0) {
-                            for (int d = 0; d < 4; d++) {
-                                int nx = x + DX4[d], ny = y + DY4[d];
-                                if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
-                                    int tb = map.terrain[ny][nx] & 0xFF;
-                                    if (tb == 6 || (tb >= 25 && tb <= 40)) { nearWat = true; break; }
-                                }
-                            }
-                        }
-                        if (nearWat) {
-                            if (nearAnyBase(map, x, y, 7)) {
-                                for (int d = 0; d < 4; d++) {
-                                    int nx = x + DX4[d], ny = y + DY4[d];
-                                    if (nx >= 0 && nx < w && ny >= 0 && ny < h && grp[ny][nx] == GRP_WATER) {
-                                        grp[ny][nx] = GRP_GRASS;
-                                        changed = true;
-                                    }
-                                }
-                            } else if (grp[y][x] != GRP_WATER) {
-                                grp[y][x] = GRP_WATER;
-                                changed = true;
-                            }
-                        } else {
-                            if (grp[y][x] == GRP_SAND) { grp[y][x] = GRP_GRASS; changed = true; }
-                            for (int d = 0; d < 4; d++) {
-                                int nx = x + DX4[d], ny = y + DY4[d];
-                                if (nx >= 0 && nx < w && ny >= 0 && ny < h && grp[ny][nx] == GRP_SAND) {
-                                    grp[ny][nx] = GRP_GRASS;
-                                    changed = true;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (!changed) break;
-            cleanupWaterPinchesOnly(grp, w, h);
-            for (int i = 1; i < map.baseX.length; i++) {
-                if (!areConnectedLand(grp, w, h, map.baseX[0], map.baseY[0], map.baseX[i], map.baseY[i])) {
-                    carveTrail(grp, w, h, map.baseX[0], map.baseY[0], map.baseX[i], map.baseY[i], 1,
-                        (p.biome == GenParams.BIOME_DESERT) ? GRP_SAND : GRP_GRASS);
-                    for (int b = 0; b < map.baseX.length; b++) {
-                        carveDisk(grp, w, h, map.baseX[b], map.baseY[b], 7, GRP_GRASS);
-                    }
-                    cleanupWaterPinchesOnly(grp, w, h);
-                }
-            }
-            smoothSandAndGrassProtrusions(grp, w, h);
+        for (int fix = 0; fix < 3 && reconnectBases(p, map, grp, w, h); fix++) {
             autotile(p, grp, map.terrain, map.overlay, w, h);
         }
+        featherForestEdges(p, map, grp, w, h);
 
         // 10. Place logical resource deposits (dist >= 7 from bases, reachable, never on a trail)
         markReachable(map, w, h);
         placeDeposits(p, map, grp, w, h);
 
-        // 11. Enforce 1-tile impassable border & repair any remaining TileRules seam
-        enforceBorderAndSeams(p, grp, map.terrain, map.overlay, w, h);
+        // 11. Impassable 1-tile border, then fill clearings nobody can reach
+        enforceBorder(map.overlay, w, h);
         fillDeadPockets(map, w, h);
 
-        // 11. Compute habitat[][] and place ecologically coherent animals
+        // 12. Compute habitat[][] and place ecologically coherent animals
         computeHabitats(p, map, grp, w, h);
         placeFauna(p, map, w, h);
 
@@ -235,6 +173,13 @@ public final class MapGenerator {
     }
 
     private void computeBases(GenParams p, GeneratedMap map, int w, int h, int numEnemies) {
+        if (p.baseX != null && p.baseY != null && p.baseX.length == map.baseX.length && p.baseY.length == map.baseY.length) {
+            for (int i = 0; i < map.baseX.length; i++) {
+                map.baseX[i] = clamp(p.baseX[i], 2, w - 3);
+                map.baseY[i] = clamp(p.baseY[i], 2, h - 3);
+            }
+            return;
+        }
         int mx = w <= 48 ? 8 : (w <= 64 ? 10 : 12);
         int my = h <= 48 ? 8 : (h <= 64 ? 10 : 12);
         // Player at bottom-left
@@ -346,8 +291,10 @@ public final class MapGenerator {
                     }
                 }
 
-                // Combine noise & layout mask
-                int hv = (nH * 45 + mask * 55) / 100;
+                // Combine noise & layout mask. A fine octave (4-tile period) roughens shores and outlines that the
+                // smooth layout masks would otherwise leave as long 45-degree staircases.
+                int hv = (nH * 45 + mask * 55) / 100 + (valueNoise(x, y, 4, seedH + 4049) - 512) / 10;
+                nM += (valueNoise(x, y, 4, seedM + 4049) - 512) / 10;
                 if (hv < 0) hv = 0;
                 if (hv > 1024) hv = 1024;
                 height[y][x] = hv;
@@ -617,172 +564,21 @@ public final class MapGenerator {
         removeSmallComponents(grp, w, h, GRP_FOREST, 3, GRP_GRASS);
     }
 
+    /**
+     * Sand tidy-up. The corner autotile draws any sand outline, so sand keeps its natural shape: only specks are
+     * removed and a grass bank is kept between sand and water. Rocks and woods stay off the water's edge so the
+     * shore is walkable.
+     */
     private void smoothSandAndGrassProtrusions(int[][] grp, int w, int h) {
-        // Ensure 3-tile grass buffer around water so Sand & its transitions never touch Water/Shore directly
-        // Also ensure 1-tile grass buffer around water for Rock/Forest
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                if (grp[y][x] == GRP_SAND && hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 3)) {
-                    grp[y][x] = GRP_GRASS;
-                } else if ((grp[y][x] == GRP_ROCK || grp[y][x] == GRP_FOREST) && hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 1)) {
-                    grp[y][x] = GRP_GRASS;
-                } else if ((grp[y][x] == GRP_ROCK || grp[y][x] == GRP_FOREST) && hasNeighborGrp(grp, w, h, x, y, GRP_SAND, 2)) {
+                int g = grp[y][x];
+                if ((g == GRP_SAND || g == GRP_ROCK || g == GRP_FOREST) && hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 1)) {
                     grp[y][x] = GRP_GRASS;
                 }
             }
         }
-        // Remove 1-tile wide protrusions & pinches between Sand and Grass (4 passes)
-        for (int pass = 0; pass < 4; pass++) {
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    if (grp[y][x] != GRP_SAND && grp[y][x] != GRP_GRASS) continue;
-                    boolean nS = isGrp(grp, w, h, x, y - 1, GRP_SAND);
-                    boolean sS = isGrp(grp, w, h, x, y + 1, GRP_SAND);
-                    boolean eS = isGrp(grp, w, h, x + 1, y, GRP_SAND);
-                    boolean wS = isGrp(grp, w, h, x - 1, y, GRP_SAND);
-                    if (grp[y][x] == GRP_GRASS) {
-                        int sn = (nS ? 1 : 0) + (sS ? 1 : 0) + (eS ? 1 : 0) + (wS ? 1 : 0);
-                        if ((sn >= 3 || (nS && sS) || (eS && wS)) && !hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 3)) {
-                            grp[y][x] = GRP_SAND;
-                        }
-                    } else {
-                        int gn = (nS ? 0 : 1) + (sS ? 0 : 1) + (eS ? 0 : 1) + (wS ? 0 : 1);
-                        if (gn >= 3 || (!nS && !sS) || (!eS && !wS)) {
-                            grp[y][x] = GRP_GRASS;
-                        }
-                    }
-                }
-            }
-            resolveCheckerboards(grp, w, h, GRP_SAND);
-        }
-        removeSmallComponents(grp, w, h, GRP_SAND, 6, GRP_GRASS);
-        for (int pass = 0; pass < 4; pass++) {
-            boolean changed = false;
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    if (grp[y][x] != GRP_SAND && grp[y][x] != GRP_GRASS) continue;
-                    boolean nS = isGrp(grp, w, h, x, y - 1, GRP_SAND);
-                    boolean sS = isGrp(grp, w, h, x, y + 1, GRP_SAND);
-                    boolean eS = isGrp(grp, w, h, x + 1, y, GRP_SAND);
-                    boolean wS = isGrp(grp, w, h, x - 1, y, GRP_SAND);
-                    if (grp[y][x] == GRP_GRASS) {
-                        int sn = (nS ? 1 : 0) + (sS ? 1 : 0) + (eS ? 1 : 0) + (wS ? 1 : 0);
-                        boolean gapH = (wS && x + 2 < w && grp[y][x + 1] == GRP_GRASS && grp[y][x + 2] == GRP_SAND);
-                        boolean gapV = (nS && y + 2 < h && grp[y + 1][x] == GRP_GRASS && grp[y + 2][x] == GRP_SAND);
-                        if ((sn >= 3 || (nS && sS) || (eS && wS) || gapH || gapV)) {
-                            if (!hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 3)) {
-                                grp[y][x] = GRP_SAND;
-                                changed = true;
-                            } else {
-                                // Cannot convert to sand near water -> recede adjacent sand to grass
-                                for (int d = 0; d < 4; d++) {
-                                    int nx = x + DX4[d], ny = y + DY4[d];
-                                    if (nx >= 0 && nx < w && ny >= 0 && ny < h && grp[ny][nx] == GRP_SAND) {
-                                        grp[ny][nx] = GRP_GRASS;
-                                        changed = true;
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        int gn = (nS ? 0 : 1) + (sS ? 0 : 1) + (eS ? 0 : 1) + (wS ? 0 : 1);
-                        if (gn >= 3 || (!nS && !sS) || (!eS && !wS)) {
-                            grp[y][x] = GRP_GRASS;
-                            changed = true;
-                        }
-                    }
-                }
-            }
-            if (resolveCheckerboards(grp, w, h, GRP_SAND)) changed = true;
-            if (!changed) break;
-        }
-        // Close 2-tile grass gaps (including diagonal) between sand regions
-        for (int pass = 0; pass < 3; pass++) {
-            boolean changed = false;
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    if (grp[y][x] != GRP_GRASS || hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 3)) continue;
-                    boolean nAny = isGrp(grp, w, h, x - 1, y - 1, GRP_SAND) || isGrp(grp, w, h, x, y - 1, GRP_SAND) || isGrp(grp, w, h, x + 1, y - 1, GRP_SAND);
-                    boolean s2Any = isGrp(grp, w, h, x - 1, y + 2, GRP_SAND) || isGrp(grp, w, h, x, y + 2, GRP_SAND) || isGrp(grp, w, h, x + 1, y + 2, GRP_SAND);
-                    boolean wAny = isGrp(grp, w, h, x - 1, y - 1, GRP_SAND) || isGrp(grp, w, h, x - 1, y, GRP_SAND) || isGrp(grp, w, h, x - 1, y + 1, GRP_SAND);
-                    boolean e2Any = isGrp(grp, w, h, x + 2, y - 1, GRP_SAND) || isGrp(grp, w, h, x + 2, y, GRP_SAND) || isGrp(grp, w, h, x + 2, y + 1, GRP_SAND);
-                    if ((nAny && s2Any) || (wAny && e2Any)) {
-                        grp[y][x] = GRP_SAND;
-                        changed = true;
-                    }
-                }
-            }
-            if (!changed) break;
-        }
-        // Final buffer + sand 2-tile gap + pinch & checkerboard convergence (2 outer passes)
-        for (int outer = 0; outer < 2; outer++) {
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    if ((grp[y][x] == GRP_ROCK || grp[y][x] == GRP_FOREST)
-                        && (hasNeighborGrp(grp, w, h, x, y, GRP_SAND, 2) || hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 1))) {
-                        grp[y][x] = GRP_GRASS;
-                    }
-                }
-            }
-            for (int pass = 0; pass < 3; pass++) {
-                boolean changed = false;
-                for (int y = 0; y < h; y++) {
-                    for (int x = 0; x < w; x++) {
-                        if (grp[y][x] != GRP_GRASS || hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 3)) continue;
-                        boolean gapH = isGrp(grp, w, h, x - 1, y, GRP_SAND) && x + 2 < w && grp[y][x + 1] == GRP_GRASS && grp[y][x + 2] == GRP_SAND;
-                        boolean gapV = isGrp(grp, w, h, x, y - 1, GRP_SAND) && y + 2 < h && grp[y + 1][x] == GRP_GRASS && grp[y + 2][x] == GRP_SAND;
-                        if (gapH || gapV) {
-                            grp[y][x] = GRP_SAND;
-                            changed = true;
-                        }
-                    }
-                }
-                if (!changed) break;
-            }
-            for (int pass = 0; pass < 16; pass++) {
-                boolean changed = false;
-                for (int y = 0; y < h; y++) {
-                    for (int x = 0; x < w; x++) {
-                        if (grp[y][x] != GRP_SAND && grp[y][x] != GRP_GRASS) continue;
-                        boolean nS = isGrp(grp, w, h, x, y - 1, GRP_SAND);
-                        boolean sS = isGrp(grp, w, h, x, y + 1, GRP_SAND);
-                        boolean eS = isGrp(grp, w, h, x + 1, y, GRP_SAND);
-                        boolean wS = isGrp(grp, w, h, x - 1, y, GRP_SAND);
-                        if (grp[y][x] == GRP_GRASS) {
-                            int sn = (nS ? 1 : 0) + (sS ? 1 : 0) + (eS ? 1 : 0) + (wS ? 1 : 0);
-                            int diagS = (isGrp(grp, w, h, x - 1, y - 1, GRP_SAND) ? 1 : 0)
-                                + (isGrp(grp, w, h, x + 1, y - 1, GRP_SAND) ? 1 : 0)
-                                + (isGrp(grp, w, h, x - 1, y + 1, GRP_SAND) ? 1 : 0)
-                                + (isGrp(grp, w, h, x + 1, y + 1, GRP_SAND) ? 1 : 0);
-                            if (sn >= 3 || (nS && sS) || (eS && wS) || (sn == 0 && diagS >= 2)) {
-                                if (!hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 3)) {
-                                    grp[y][x] = GRP_SAND;
-                                    changed = true;
-                                } else {
-                                    for (int dy = -1; dy <= 1; dy++) {
-                                        for (int dx = -1; dx <= 1; dx++) {
-                                            int nx = x + dx, ny = y + dy;
-                                            if ((dx != 0 || dy != 0) && nx >= 0 && nx < w && ny >= 0 && ny < h && grp[ny][nx] == GRP_SAND) {
-                                                grp[ny][nx] = GRP_GRASS;
-                                                changed = true;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            int gn = (nS ? 0 : 1) + (sS ? 0 : 1) + (eS ? 0 : 1) + (wS ? 0 : 1);
-                            if (gn >= 3 || (!nS && !sS) || (!eS && !wS)) {
-                                grp[y][x] = GRP_GRASS;
-                                changed = true;
-                            }
-                        }
-                    }
-                }
-                if (resolveCheckerboards(grp, w, h, GRP_SAND)) changed = true;
-                if (!changed) break;
-            }
-        }
+        removeSmallComponents(grp, w, h, GRP_SAND, 4, GRP_GRASS);
     }
 
     private void cleanupWaterPinchesOnly(int[][] grp, int w, int h) {
@@ -915,86 +711,65 @@ public final class MapGenerator {
         }
     }
 
+    // ---------- 9. Corner-based (dual-grid) autotiling ----------
+
+    /**
+     * Picks every tile from the materials at its four corners (see WangTiles). The corners live on a (w+1) x (h+1)
+     * vertex grid from {@link #cornerMaterials}; two neighbouring tiles share two corners, so they always join.
+     * Forest and rock cells only get their tree, bush or boulder when all four corners are plain ground for it,
+     * otherwise they show the transition (this only happens at a shore).
+     */
     private void autotile(GenParams p, int[][] grp, byte[][] terrain, byte[][] overlay, int w, int h) {
+        int[][] v = cornerMaterials(p, grp, w, h);
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
+                int nw = v[y][x], ne = v[y][x + 1], se = v[y + 1][x + 1], sw = v[y + 1][x];
                 int g = grp[y][x];
-                int tile = 0;
+                int tile;
                 byte ov = 0;
-
-                if (g == GRP_WATER) {
-                    boolean allWat = isGrp(grp, w, h, x, y - 1, GRP_WATER) && isGrp(grp, w, h, x + 1, y, GRP_WATER)
-                        && isGrp(grp, w, h, x, y + 1, GRP_WATER) && isGrp(grp, w, h, x - 1, y, GRP_WATER);
-                    if (allWat && nextInt(18) == 0) {
-                        tile = LILYPAD_TILES[nextInt(LILYPAD_TILES.length)];
+                if (nw == ne && ne == se && se == sw) {
+                    if (nw == WangTiles.W) {
+                        boolean open = true; // lily pads only away from the banks
+                        for (int dy = -1; dy <= 1 && open; dy++) {
+                            for (int dx = -1; dx <= 1; dx++) {
+                                if (!isGrp(grp, w, h, x + dx, y + dy, GRP_WATER)) { open = false; break; }
+                            }
+                        }
+                        tile = open && nextInt(16) == 0 ? LILYPAD_TILES[nextInt(LILYPAD_TILES.length)] : 6;
                         ov = -126;
+                    } else if (g == GRP_FOREST && nw == WangTiles.G) {
+                        int fn = 0;
+                        for (int d = 0; d < 4; d++) if (isGrp(grp, w, h, x + DX4[d], y + DY4[d], GRP_FOREST)) fn++;
+                        if (fn >= 3 || (fn == 2 && nextInt(3) != 0)) {
+                            tile = TREE_TILES[nextInt(TREE_TILES.length)];
+                            ov = -124;
+                        } else {
+                            tile = BUSH_TILES[nextInt(BUSH_TILES.length)];
+                            ov = -126;
+                        }
+                    } else if (g == GRP_ROCK) {
+                        int[] pool = nw == WangTiles.S ? ROCK_SAND : ROCK_GRASS;
+                        tile = pool[nextInt(pool.length)];
+                        ov = -125;
+                    } else if (nw == WangTiles.S) {
+                        tile = sandTile(p, x, y);
                     } else {
-                        tile = 6;
-                        ov = -126;
-                    }
-                } else if (g == GRP_ROCK) {
-                    int[] pool = ROCK_GRASS;
-                    tile = pickCompatible(pool, terrain, w, h, x, y, 0);
-                    ov = (tile == 0) ? (byte) 0 : (byte) -125;
-                } else if (g == GRP_FOREST) {
-                    int fn = 0;
-                    for (int d = 0; d < 4; d++) {
-                        int nx = x + DX4[d], ny = y + DY4[d];
-                        if (nx >= 0 && nx < w && ny >= 0 && ny < h && grp[ny][nx] == GRP_FOREST) fn++;
-                    }
-                    if (fn >= 3 || (fn == 2 && nextInt(3) != 0)) {
-                        tile = pickCompatible(TREE_TILES, terrain, w, h, x, y, 186);
-                        ov = (tile == 0) ? (byte) 0 : (byte) -124;
-                    } else {
-                        tile = pickCompatible(BUSH_TILES, terrain, w, h, x, y, 152);
-                        ov = (tile == 0) ? (byte) 0 : (byte) -126;
+                        tile = grassTile(p, x, y);
                     }
                 } else {
-                    // Grass or Sand (check transitions first!)
-                    int watTile = autotileTransition(grp, w, h, x, y, GRP_WATER, 25, 29, 33, 37);
-                    if (watTile >= 0) {
-                        tile = watTile;
-                        ov = (tile >= 29 && tile <= 40) ? (byte) -126 : (byte) 0;
-                    } else if (g == GRP_SAND) {
-                        tile = 3;
-                        // Low-frequency noise for sand pebbles (~10%), only in pure sand interior
-                        boolean pureSand = isGrp(grp, w, h, x, y - 1, GRP_SAND) && isGrp(grp, w, h, x + 1, y, GRP_SAND)
-                            && isGrp(grp, w, h, x, y + 1, GRP_SAND) && isGrp(grp, w, h, x - 1, y, GRP_SAND);
-                        if (pureSand && fbm(x + 7, y + 13, p.seed + 555) > 640 && nextInt(4) == 0) {
-                            tile = SAND_VARIANTS[nextInt(SAND_VARIANTS.length)];
-                        }
-                    } else {
-                        // GRP_GRASS: check transition to GRP_SAND
-                        int sandTile = autotileTransition(grp, w, h, x, y, GRP_SAND, 9, 13, 17, 21);
-                        if (sandTile >= 0) {
-                            tile = sandTile;
+                    boolean wet = nw == WangTiles.W || ne == WangTiles.W || se == WangTiles.W || sw == WangTiles.W;
+                    int other = wet ? WangTiles.W : WangTiles.S;
+                    int mask = (nw == other ? WangTiles.NW : 0) | (ne == other ? WangTiles.NE : 0)
+                        | (se == other ? WangTiles.SE : 0) | (sw == other ? WangTiles.SW : 0);
+                    int[] pool = wet ? WangTiles.waterTiles(mask) : WangTiles.sandTiles(mask);
+                    tile = pool[pool.length == 1 ? 0 : hash2D(x, y, p.seed + 31) & 1];
+                    if (wet) {
+                        boolean oneCorner = mask == WangTiles.NW || mask == WangTiles.NE || mask == WangTiles.SE || mask == WangTiles.SW;
+                        if (oneCorner) {
+                            ov = 0; // a single water corner is a walkable bank
                         } else {
-                            // Low-frequency meadow texture, only when neighbors are pure grass (away from transitions/rocks/trees)
-                            boolean pureGrass = isGrp(grp, w, h, x, y - 1, GRP_GRASS) && isGrp(grp, w, h, x + 1, y, GRP_GRASS)
-                                && isGrp(grp, w, h, x, y + 1, GRP_GRASS) && isGrp(grp, w, h, x - 1, y, GRP_GRASS)
-                                && autotileTransition(grp, w, h, x, y - 1, GRP_SAND, 9, 13, 17, 21) < 0
-                                && autotileTransition(grp, w, h, x + 1, y, GRP_SAND, 9, 13, 17, 21) < 0
-                                && autotileTransition(grp, w, h, x, y + 1, GRP_SAND, 9, 13, 17, 21) < 0
-                                && autotileTransition(grp, w, h, x - 1, y, GRP_SAND, 9, 13, 17, 21) < 0
-                                && autotileTransition(grp, w, h, x, y - 1, GRP_WATER, 25, 29, 33, 37) < 0
-                                && autotileTransition(grp, w, h, x + 1, y, GRP_WATER, 25, 29, 33, 37) < 0
-                                && autotileTransition(grp, w, h, x, y + 1, GRP_WATER, 25, 29, 33, 37) < 0
-                                && autotileTransition(grp, w, h, x - 1, y, GRP_WATER, 25, 29, 33, 37) < 0;
-                            if (pureGrass) {
-                                int tex = fbm(x + 19, y + 29, p.seed + 777);
-                                int r = nextInt(100);
-                                if (tex > 620 && r < 45) {
-                                    tile = GRASS_FLOWERS[nextInt(GRASS_FLOWERS.length)];
-                                } else if (tex < 420 && r < 40) {
-                                    tile = GRASS_TUFTS[nextInt(GRASS_TUFTS.length)];
-                                } else if (r < 12) {
-                                    tile = GRASS_PEBBLES[nextInt(GRASS_PEBBLES.length)];
-                                } else {
-                                    tile = 0;
-                                }
-                            } else {
-                                tile = 0;
-                            }
+                            ov = -126;
+                            tile = reedVariant(p, tile, mask, x, y);
                         }
                     }
                 }
@@ -1004,53 +779,261 @@ public final class MapGenerator {
         }
     }
 
-    private int pickCompatible(int[] pool, byte[][] terrain, int w, int h, int x, int y, int fallback) {
-        int up = (y > 0) ? (terrain[y - 1][x] & 0xFF) : -1;
-        int left = (x > 0) ? (terrain[y][x - 1] & 0xFF) : -1;
-        int start = nextInt(pool.length);
-        for (int i = 0; i < pool.length; i++) {
-            int cand = pool[(start + i) % pool.length];
-            if ((up < 0 || TileRules.isAllowed(TileRules.DIR_N, cand, up))
-                && (left < 0 || TileRules.isAllowed(TileRules.DIR_W, cand, left))) {
-                return cand;
+    /**
+     * Material (WangTiles.G/S/W) of every tile corner. A corner is water when a water cell touches it, grass when a
+     * forest cell touches it (trees stand on grass), sand when a sand cell touches it, grass otherwise; corners with
+     * only rock around take the ground of the wider area. Then the patterns the tile set cannot draw are removed:
+     * a diagonal pair inside one tile and a tile that would mix sand with water.
+     */
+    private int[][] cornerMaterials(GenParams p, int[][] grp, int w, int h) {
+        final int G = WangTiles.G, S = WangTiles.S, W = WangTiles.W;
+        int[][] v = new int[h + 1][w + 1];
+        boolean[][] keepGrass = new boolean[h + 1][w + 1];
+        for (int y = 0; y <= h; y++) {
+            for (int x = 0; x <= w; x++) {
+                boolean water = false, sand = false, grass = false;
+                for (int dy = -1; dy <= 0; dy++) {
+                    for (int dx = -1; dx <= 0; dx++) {
+                        int g = grp[clamp(y + dy, 0, h - 1)][clamp(x + dx, 0, w - 1)];
+                        if (g == GRP_WATER) water = true;
+                        else if (g == GRP_SAND) sand = true;
+                        else if (g == GRP_GRASS) grass = true;
+                        else if (g == GRP_FOREST) keepGrass[y][x] = true;
+                    }
+                }
+                if (water) v[y][x] = W;
+                else if (keepGrass[y][x]) v[y][x] = G;
+                else if (sand) v[y][x] = S;
+                else if (grass) v[y][x] = G;
+                else v[y][x] = sandAround(grp, w, h, x, y) ? S : G;
             }
         }
-        return fallback;
+
+        // Water: a diagonal pair of water corners has no tile, so the more exposed of the two drains to a grass bank
+        // (water only shrinks here, so no path is ever closed and the loop ends).
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int a = v[y][x], b = v[y][x + 1], c = v[y + 1][x + 1], d = v[y + 1][x];
+                    if (a == W && c == W && b != W && d != W) {
+                        if (countAround(v, w, h, x, y, W) <= countAround(v, w, h, x + 1, y + 1, W)) v[y][x] = G;
+                        else v[y + 1][x + 1] = G;
+                        changed = true;
+                    } else if (b == W && d == W && a != W && c != W) {
+                        if (countAround(v, w, h, x + 1, y, W) <= countAround(v, w, h, x, y + 1, W)) v[y][x + 1] = G;
+                        else v[y + 1][x] = G;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // Sand and water never share a tile: such sand corners become the grass bank (sand only shrinks here).
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (hasCorner(v, x, y, W) && hasCorner(v, x, y, S)) {
+                    if (v[y][x] == S) v[y][x] = G;
+                    if (v[y][x + 1] == S) v[y][x + 1] = G;
+                    if (v[y + 1][x + 1] == S) v[y + 1][x + 1] = G;
+                    if (v[y + 1][x] == S) v[y + 1][x] = G;
+                }
+            }
+        }
+
+        // Sand diagonals: first join the two sand corners where the joining corner may be sand (sand only grows),
+        // then drop one sand corner of whatever is left (sand only shrinks), so both loops end.
+        changed = true;
+        while (changed) {
+            changed = false;
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int a = v[y][x], b = v[y][x + 1], c = v[y + 1][x + 1], d = v[y + 1][x];
+                    if (a == S && c == S && b == G && d == G) {
+                        if (canBeSand(v, keepGrass, w, h, x + 1, y)) { v[y][x + 1] = S; changed = true; }
+                        else if (canBeSand(v, keepGrass, w, h, x, y + 1)) { v[y + 1][x] = S; changed = true; }
+                    } else if (b == S && d == S && a == G && c == G) {
+                        if (canBeSand(v, keepGrass, w, h, x, y)) { v[y][x] = S; changed = true; }
+                        else if (canBeSand(v, keepGrass, w, h, x + 1, y + 1)) { v[y + 1][x + 1] = S; changed = true; }
+                    }
+                }
+            }
+        }
+        changed = true;
+        while (changed) {
+            changed = false;
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int a = v[y][x], b = v[y][x + 1], c = v[y + 1][x + 1], d = v[y + 1][x];
+                    if (a == S && c == S && b == G && d == G) {
+                        if (countAround(v, w, h, x, y, S) <= countAround(v, w, h, x + 1, y + 1, S)) v[y][x] = G;
+                        else v[y + 1][x + 1] = G;
+                        changed = true;
+                    } else if (b == S && d == S && a == G && c == G) {
+                        if (countAround(v, w, h, x + 1, y, S) <= countAround(v, w, h, x, y + 1, S)) v[y][x + 1] = G;
+                        else v[y + 1][x] = G;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return v;
     }
 
     /**
-     * Computes 4-bit + diagonal corner transition tile when a cell borders `targetGrp`.
-     * Returns -1 if not bordering `targetGrp`.
+     * Safety net on the drawn tiles: when a base cannot walk to the player's base, open a wider trail (bridging water
+     * if needed) and clear the base clearings again. Returns true when anything was carved, so autotile must rerun.
      */
-    private int autotileTransition(int[][] grp, int w, int h, int x, int y, int targetGrp,
-                                   int outerBase, int innerBase, int edgeBaseA, int edgeBaseB) {
-        boolean n = isGrp(grp, w, h, x, y - 1, targetGrp);
-        boolean e = isGrp(grp, w, h, x + 1, y, targetGrp);
-        boolean s = isGrp(grp, w, h, x, y + 1, targetGrp);
-        boolean west = isGrp(grp, w, h, x - 1, y, targetGrp);
-
-        if (n && west && !s && !e) return innerBase;     // 13 or 29
-        if (n && e && !s && !west) return innerBase + 1; // 14 or 30
-        if (s && west && !n && !e) return innerBase + 2; // 15 or 31
-        if (s && e && !n && !west) return innerBase + 3; // 16 or 32
-
-        int alt = ((x + y) & 1) == 0 ? edgeBaseA : edgeBaseB;
-        if (west && !e && !n && !s) return alt;          // 17/21 or 33/37
-        if (e && !west && !n && !s) return alt + 1;      // 18/22 or 34/38
-        if (s && !n && !e && !west) return alt + 2;      // 19/23 or 35/39
-        if (n && !s && !e && !west) return alt + 3;      // 20/24 or 36/40
-
-        if (!n && !e && !s && !west) {
-            boolean se = isGrp(grp, w, h, x + 1, y + 1, targetGrp);
-            boolean sw = isGrp(grp, w, h, x - 1, y + 1, targetGrp);
-            boolean ne = isGrp(grp, w, h, x + 1, y - 1, targetGrp);
-            boolean nw = isGrp(grp, w, h, x - 1, y - 1, targetGrp);
-            if (se && !sw && !ne && !nw) return outerBase;     // 9 or 25
-            if (sw && !se && !ne && !nw) return outerBase + 1; // 10 or 26
-            if (ne && !se && !sw && !nw) return outerBase + 2; // 11 or 27
-            if (nw && !se && !sw && !ne) return outerBase + 3; // 12 or 28
+    private boolean reconnectBases(GenParams p, GeneratedMap map, int[][] grp, int w, int h) {
+        boolean[][] walk = new boolean[h][w];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) walk[y][x] = map.overlay[y][x] == 0;
+        int[][] comp = new int[h][w];
+        components(walk, w, h, comp);
+        int main = comp[map.baseY[0]][map.baseX[0]];
+        boolean carved = false;
+        int fill = p.biome == GenParams.BIOME_DESERT ? GRP_SAND : GRP_GRASS;
+        for (int i = 1; i < map.baseX.length; i++) {
+            if (main != 0 && comp[map.baseY[i]][map.baseX[i]] == main) continue;
+            int[] path = cheapestPath(grp, w, h, new int[]{map.baseY[0] * w + map.baseX[0]}, null,
+                map.baseY[i] * w + map.baseX[i], ROUTE_NORMAL);
+            if (path == null) continue;
+            // A causeway 5 tiles wide: the outer tile on each side becomes the bank, 3 tiles stay walkable.
+            for (int c : path) {
+                int cx = c % w, cy = c / w;
+                for (int y = Math.max(1, cy - 2); y <= Math.min(h - 2, cy + 2); y++) {
+                    for (int x = Math.max(1, cx - 2); x <= Math.min(w - 2, cx + 2); x++) {
+                        if (grp[y][x] != GRP_GRASS && grp[y][x] != GRP_SAND) grp[y][x] = fill;
+                        if (trail != null) trail[y][x] = true;
+                    }
+                }
+            }
+            carved = true;
         }
-        return -1;
+        if (carved) {
+            for (int i = 0; i < map.baseX.length; i++) carveDisk(grp, w, h, map.baseX[i], map.baseY[i], 7, GRP_GRASS);
+            removeSmallComponents(grp, w, h, GRP_WATER, 12, GRP_GRASS); // no puddles cut off by the causeway
+        }
+        return carved;
+    }
+
+    /** True when sand cells outnumber grass and forest cells in the 4x4 block around vertex (x, y). */
+    private static boolean sandAround(int[][] grp, int w, int h, int x, int y) {
+        int sand = 0, grass = 0;
+        for (int cy = y - 2; cy <= y + 1; cy++) {
+            for (int cx = x - 2; cx <= x + 1; cx++) {
+                int g = grp[clamp(cy, 0, h - 1)][clamp(cx, 0, w - 1)];
+                if (g == GRP_SAND) sand++;
+                else if (g == GRP_GRASS || g == GRP_FOREST) grass++;
+            }
+        }
+        return sand > grass;
+    }
+
+    private static int countAround(int[][] v, int w, int h, int x, int y, int m) {
+        int n = 0;
+        if (y > 0 && v[y - 1][x] == m) n++;
+        if (y < h && v[y + 1][x] == m) n++;
+        if (x > 0 && v[y][x - 1] == m) n++;
+        if (x < w && v[y][x + 1] == m) n++;
+        return n;
+    }
+
+    private static boolean hasCorner(int[][] v, int x, int y, int m) {
+        return v[y][x] == m || v[y][x + 1] == m || v[y + 1][x + 1] == m || v[y + 1][x] == m;
+    }
+
+    /** A grass corner may turn to sand when no tree stands on it and no tile around it has a water corner. */
+    private static boolean canBeSand(int[][] v, boolean[][] keepGrass, int w, int h, int x, int y) {
+        if (keepGrass[y][x]) return false;
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                int nx = x + dx, ny = y + dy;
+                if (nx >= 0 && nx <= w && ny >= 0 && ny <= h && v[ny][nx] == WangTiles.W) return false;
+            }
+        }
+        return true;
+    }
+
+    private int grassTile(GenParams p, int x, int y) {
+        int tex = fbm(x + 19, y + 29, p.seed + 777);
+        int r = nextInt(100);
+        if (tex > 620 && r < 45) return GRASS_FLOWERS[nextInt(GRASS_FLOWERS.length)];
+        if (tex < 420 && r < 40) return GRASS_TUFTS[nextInt(GRASS_TUFTS.length)];
+        if (r < 12) return GRASS_PEBBLES[nextInt(GRASS_PEBBLES.length)];
+        return 0;
+    }
+
+    private int sandTile(GenParams p, int x, int y) {
+        if (fbm(x + 7, y + 13, p.seed + 555) > 640 && nextInt(4) == 0) return SAND_VARIANTS[nextInt(SAND_VARIANTS.length)];
+        return 3;
+    }
+
+    /** Reed beds in patches along straight banks: 160/161 are the 35/39 shore with reeds, 162 the 36/40 one. */
+    private int reedVariant(GenParams p, int tile, int mask, int x, int y) {
+        if (valueNoise(x * 4, y * 4, 24, p.seed + 4242) < 600) return tile;
+        if (mask == (WangTiles.SE | WangTiles.SW)) return nextInt(2) == 0 ? 160 : 161;
+        if (mask == (WangTiles.NW | WangTiles.NE)) return 162;
+        return tile;
+    }
+
+    /**
+     * Breaks up the straight outline of woods: some edge trees become bushes or open grass, single bushes or trees
+     * stand on open meadow near the woods, and palms on the sand around water. A lone plant needs open ground for three
+     * tiles around it, so it never closes or narrows a path; nothing is placed on a trail or near a base.
+     */
+    private void featherForestEdges(GenParams p, GeneratedMap map, int[][] grp, int w, int h) {
+        byte[][] t = map.terrain, ov = map.overlay;
+        for (int y = 1; y < h - 1; y++) {
+            for (int x = 1; x < w - 1; x++) {
+                if (ov[y][x] != -124) continue;
+                int open = 0;
+                for (int d = 0; d < 4; d++) if (ov[y + DY4[d]][x + DX4[d]] == 0) open++;
+                if (open == 0) continue;
+                int patch = valueNoise(x * 3, y * 3, 12, p.seed + 6060);
+                int r = nextInt(100);
+                if (patch > 560 && r < 35) {
+                    t[y][x] = (byte) BUSH_TILES[nextInt(BUSH_TILES.length)];
+                    ov[y][x] = -126;
+                } else if (open >= 2 && r < 10) {
+                    t[y][x] = (byte) grassTile(p, x, y);
+                    ov[y][x] = 0;
+                }
+            }
+        }
+        for (int y = 3; y < h - 3; y++) {
+            for (int x = 3; x < w - 3; x++) {
+                if (ov[y][x] != 0 || onTrail(x, y) || nearAnyBase(map, x, y, 9)) continue;
+                boolean grass = WangTiles.solid(t[y][x], WangTiles.G);
+                int chance;
+                if (grass) {
+                    int dist = 0;
+                    for (int r = 2; r <= 5 && dist == 0; r++) if (hasNeighborGrp(grp, w, h, x, y, GRP_FOREST, r)) dist = r;
+                    if (dist == 0 || hasNeighborGrp(grp, w, h, x, y, GRP_FOREST, 1)) continue;
+                    chance = dist == 2 ? 14 : (dist == 3 ? 9 : 5);
+                } else if (WangTiles.solid(t[y][x], WangTiles.S) && hasNeighborGrp(grp, w, h, x, y, GRP_WATER, 6)) {
+                    chance = 10; // palms on the sand around water
+                } else {
+                    continue;
+                }
+                if (nextInt(100) >= chance) continue;
+                boolean clear = true;
+                for (int dy = -3; dy <= 3 && clear; dy++) {
+                    for (int dx = -3; dx <= 3; dx++) {
+                        if (ov[y + dy][x + dx] != 0 || onTrail(x + dx, y + dy)) { clear = false; break; }
+                    }
+                }
+                if (!clear) continue;
+                if (!grass) {
+                    t[y][x] = (byte) TREE_SAND[nextInt(TREE_SAND.length)];
+                    ov[y][x] = -124;
+                    continue;
+                }
+                boolean tree = nextInt(5) < 2;
+                t[y][x] = (byte) (tree ? TREE_TILES[nextInt(TREE_TILES.length)] : BUSH_TILES[nextInt(BUSH_TILES.length)]);
+                ov[y][x] = (byte) (tree ? -124 : -126);
+            }
+        }
     }
 
     private void closeTwoTileWaterGaps(int[][] grp, GeneratedMap map, int w, int h) {
@@ -1069,15 +1052,7 @@ public final class MapGenerator {
                     boolean s2Any = isGrp(grp, w, h, x - 1, y + 2, GRP_WATER) || isGrp(grp, w, h, x, y + 2, GRP_WATER) || isGrp(grp, w, h, x + 1, y + 2, GRP_WATER);
                     boolean wAny = isGrp(grp, w, h, x - 1, y - 1, GRP_WATER) || isGrp(grp, w, h, x - 1, y, GRP_WATER) || isGrp(grp, w, h, x - 1, y + 1, GRP_WATER);
                     boolean e2Any = isGrp(grp, w, h, x + 2, y - 1, GRP_WATER) || isGrp(grp, w, h, x + 2, y, GRP_WATER) || isGrp(grp, w, h, x + 2, y + 1, GRP_WATER);
-                    int wn = (isGrp(grp, w, h, x, y - 1, GRP_WATER) ? 1 : 0)
-                        + (isGrp(grp, w, h, x + 1, y, GRP_WATER) ? 1 : 0)
-                        + (isGrp(grp, w, h, x, y + 1, GRP_WATER) ? 1 : 0)
-                        + (isGrp(grp, w, h, x - 1, y, GRP_WATER) ? 1 : 0);
-                    int diagW = (isGrp(grp, w, h, x - 1, y - 1, GRP_WATER) ? 1 : 0)
-                        + (isGrp(grp, w, h, x + 1, y - 1, GRP_WATER) ? 1 : 0)
-                        + (isGrp(grp, w, h, x - 1, y + 1, GRP_WATER) ? 1 : 0)
-                        + (isGrp(grp, w, h, x + 1, y + 1, GRP_WATER) ? 1 : 0);
-                    if (((nAny && s2Any) || (wAny && e2Any) || (wn >= 1 && diagW >= 2)) && !onTrail(x, y)) {
+                    if (((nAny && s2Any) || (wAny && e2Any)) && !onTrail(x, y)) {
                         grp[y][x] = GRP_WATER;
                         changed = true;
                     }
@@ -1087,8 +1062,8 @@ public final class MapGenerator {
         }
     }
 
-    private void enforceBorderAndSeams(GenParams p, int[][] grp, byte[][] terrain, byte[][] overlay, int w, int h) {
-        // 1. Impassable 1-tile map border
+    /** Impassable 1-tile map border (the tiles themselves already join, see autotile). */
+    private static void enforceBorder(byte[][] overlay, int w, int h) {
         for (int x = 0; x < w; x++) {
             overlay[0][x] = -126;
             overlay[h - 1][x] = -126;
@@ -1097,84 +1072,6 @@ public final class MapGenerator {
             overlay[y][0] = -126;
             overlay[y][w - 1] = -126;
         }
-
-        // 2. Pass A: revert any incompatible decoration/lilypad/bush/rock/tree to its base tile first
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                int ta = terrain[y][x] & 0xFF;
-                if (ta >= 76 && ta <= 114 && !allNeighborsValid(terrain, w, h, x, y, ta)) {
-                    terrain[y][x] = 0;
-                } else if (ta >= 128 && ta <= 134 && !allNeighborsValid(terrain, w, h, x, y, ta)) {
-                    terrain[y][x] = 3;
-                } else if (ta >= 169 && ta <= 172 && !allNeighborsValid(terrain, w, h, x, y, ta)) {
-                    terrain[y][x] = 6;
-                }
-            }
-        }
-        // Pass B: repair any remaining pair (tileA, tileB, dir) that violates TileRules (never overwrite deposits 175..179)
-        for (int pass = 0; pass < 6; pass++) {
-            boolean changed = false;
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    int ta = terrain[y][x] & 0xFF;
-                    if (ta >= 175 && ta <= 179) continue;
-                    if (!allNeighborsValid(terrain, w, h, x, y, ta)) {
-                        boolean fixed = false;
-                        int[] quick = {0, 3, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40};
-                        for (int cand : quick) {
-                            if (allNeighborsValid(terrain, w, h, x, y, cand)) {
-                                terrain[y][x] = (byte) cand;
-                                if (x > 0 && x < w - 1 && y > 0 && y < h - 1) {
-                                    overlay[y][x] = (cand == 6 || (cand >= 29 && cand <= 40)) ? (byte) -126 : (byte) 0;
-                                }
-                                changed = true;
-                                fixed = true;
-                                break;
-                            }
-                        }
-                        if (!fixed && ta >= 180 && ta <= 231) {
-                            for (int cand : TREE_TILES) {
-                                if (allNeighborsValid(terrain, w, h, x, y, cand)) {
-                                    terrain[y][x] = (byte) cand;
-                                    changed = true;
-                                    fixed = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (!fixed && ta >= 135 && ta <= 155) {
-                            for (int cand : BUSH_TILES) {
-                                if (allNeighborsValid(terrain, w, h, x, y, cand)) {
-                                    terrain[y][x] = (byte) cand;
-                                    changed = true;
-                                    fixed = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (!fixed && ta != 0 && ta != 3 && ta != 6 && !(ta >= 9 && ta <= 24) && !(ta >= 29 && ta <= 40)) {
-                            if (allNeighborsValid(terrain, w, h, x, y, 0) || (pass >= 1 && ta >= 63)) {
-                                terrain[y][x] = (ta >= 115 && ta <= 134) ? (byte) 3 : (byte) 0;
-                                if (x > 0 && x < w - 1 && y > 0 && y < h - 1) overlay[y][x] = 0;
-                                changed = true;
-                            }
-                        }
-                    }
-                }
-            }
-            if (!changed) break;
-        }
-    }
-
-    private static boolean allNeighborsValid(byte[][] terrain, int w, int h, int x, int y, int ta) {
-        for (int d = 0; d < 4; d++) {
-            int nx = x + DX4[d], ny = y + DY4[d];
-            if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
-                int tb = terrain[ny][nx] & 0xFF;
-                if (!TileRules.isAllowed(d, ta, tb)) return false;
-            }
-        }
-        return true;
     }
 
     private void placeDeposits(GenParams p, GeneratedMap map, int[][] grp, int w, int h) {
@@ -1222,7 +1119,6 @@ public final class MapGenerator {
                 if (nx <= 0 || nx >= map.w - 1 || ny <= 0 || ny >= map.h - 1 || map.overlay[ny][nx] != 0) return false;
             }
         }
-        // Verify TileRules compatibility with neighbors if we place 175+rKind
         if (trail != null && trail[y][x]) return false;
         if (reachComp != null) {
             boolean reachable = false;
@@ -1232,7 +1128,7 @@ public final class MapGenerator {
             if (!reachable) return false;
         }
         int tile = 175 + rKind;
-        if (!allNeighborsValid(map.terrain, map.w, map.h, x, y, tile)) return false;
+        if (!WangTiles.solid(map.terrain[y][x], WangTiles.G)) return false; // deposits are drawn on plain grass
         map.terrain[y][x] = (byte) tile;
         map.overlay[y][x] = -126;
         map.deposits.add(new int[]{rKind + 1, x, y, amt});
@@ -1491,10 +1387,7 @@ public final class MapGenerator {
             for (int d = 0; d < 4; d++) {
                 int nx = cur[0] + DX4[d], ny = cur[1] + DY4[d];
                 if (nx >= 1 && nx < w - 1 && ny >= 1 && ny < h - 1 && !vis[ny][nx]) {
-                    int g = grp[ny][nx];
-                    if ((g == GRP_GRASS || g == GRP_SAND) && !isGrp(grp, w, h, nx, ny - 1, GRP_WATER)
-                        && !isGrp(grp, w, h, nx + 1, ny, GRP_WATER) && !isGrp(grp, w, h, nx, ny + 1, GRP_WATER)
-                        && !isGrp(grp, w, h, nx - 1, ny, GRP_WATER)) {
+                    if (groupWalk(grp, w, h, nx, ny)) {
                         vis[ny][nx] = true;
                         q.add(new int[]{nx, ny});
                     }
@@ -1527,12 +1420,18 @@ public final class MapGenerator {
     private int[][] reachComp;
     private int reachMain;
 
-    /** Walkable at group level: open land that autotile will not turn into a steep shore. */
+    /**
+     * Walkable at group level: open land that the corner autotile draws with at most one water corner (plain ground or
+     * a one-corner bank). Water beside it, or water on two diagonals, makes it a steep impassable shore.
+     */
     private static boolean groupWalk(int[][] grp, int w, int h, int x, int y) {
         int g = grp[y][x];
         if (g != GRP_GRASS && g != GRP_SAND) return false;
-        return !isGrp(grp, w, h, x, y - 1, GRP_WATER) && !isGrp(grp, w, h, x + 1, y, GRP_WATER)
-            && !isGrp(grp, w, h, x, y + 1, GRP_WATER) && !isGrp(grp, w, h, x - 1, y, GRP_WATER);
+        if (isGrp(grp, w, h, x, y - 1, GRP_WATER) || isGrp(grp, w, h, x + 1, y, GRP_WATER)
+            || isGrp(grp, w, h, x, y + 1, GRP_WATER) || isGrp(grp, w, h, x - 1, y, GRP_WATER)) return false;
+        int diag = (isGrp(grp, w, h, x - 1, y - 1, GRP_WATER) ? 1 : 0) + (isGrp(grp, w, h, x + 1, y - 1, GRP_WATER) ? 1 : 0)
+            + (isGrp(grp, w, h, x - 1, y + 1, GRP_WATER) ? 1 : 0) + (isGrp(grp, w, h, x + 1, y + 1, GRP_WATER) ? 1 : 0);
+        return diag <= 1;
     }
 
     private int stepCost(int[][] grp, int w, int h, int x, int y, int mode) {
@@ -1832,7 +1731,7 @@ public final class MapGenerator {
 
     /**
      * After the last tile repairs: open cells that the player cannot reach and that are not on an island (small gaps
-     * left between trees, bushes or rocks) are filled with a TileRules-compatible bush, tree or boulder.
+     * left between trees, bushes or rocks) are filled with a bush, tree or boulder.
      */
     private void fillDeadPockets(GeneratedMap map, int w, int h) {
         for (int pass = 0; pass < 2; pass++) {
@@ -1865,21 +1764,27 @@ public final class MapGenerator {
         markReachable(map, w, h);
     }
 
+    /** Puts a bush, tree or boulder on plain ground (objects stand on a full grass or sand tile); false otherwise. */
     private boolean placeObstacle(GeneratedMap map, int w, int h, int x, int y) {
-        int[][] pools = {BUSH_TILES, TREE_TILES, ROCK_GRASS};
-        byte[] marks = {-126, -124, -125};
-        for (int k = 0; k < pools.length; k++) {
-            for (int t : pools[k]) {
-                if ((t >= 63 && t <= 75) || (t >= 135 && t <= 155) || (t >= 180 && t <= 231)) {
-                    if (allNeighborsValid(map.terrain, w, h, x, y, t)) {
-                        map.terrain[y][x] = (byte) t;
-                        map.overlay[y][x] = marks[k];
-                        return true;
-                    }
-                }
-            }
+        int t = map.terrain[y][x];
+        if (WangTiles.solid(t, WangTiles.S)) {
+            map.terrain[y][x] = (byte) ROCK_SAND[nextInt(ROCK_SAND.length)];
+            map.overlay[y][x] = -125;
+            return true;
         }
-        return false;
+        if (!WangTiles.solid(t, WangTiles.G)) return false;
+        int r = nextInt(10);
+        if (r < 6) {
+            map.terrain[y][x] = (byte) BUSH_TILES[nextInt(BUSH_TILES.length)];
+            map.overlay[y][x] = -126;
+        } else if (r < 9) {
+            map.terrain[y][x] = (byte) TREE_TILES[nextInt(TREE_TILES.length)];
+            map.overlay[y][x] = -124;
+        } else {
+            map.terrain[y][x] = (byte) ROCK_GRASS[nextInt(ROCK_GRASS.length)];
+            map.overlay[y][x] = -125;
+        }
+        return true;
     }
 
     private static void carveDisk(int[][] grp, int w, int h, int cx, int cy, int r, int val) {
