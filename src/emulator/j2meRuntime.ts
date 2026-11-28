@@ -1,0 +1,483 @@
+import { ACTION_META_MAP } from '../controls/keymap';
+import { EventQueue, KeyRepeatManager } from '../controls/keyRepeat';
+import type { EmulatorStatus, J2meAction, ScreenRatioMode } from '../types';
+import { base64ToUint8, consumePendingImport, listAndReadRmsRecords } from './saveManager';
+
+export interface RuntimeOptions {
+  canvas: HTMLCanvasElement;
+  screenRatio: ScreenRatioMode;
+  muted: boolean;
+  onStatus: (status: EmulatorStatus) => void;
+  onCanvasSize: (width: number, height: number) => void;
+  onTitle?: (title: string) => void;
+  onIcon?: (dataUrl: string) => void;
+  onActiveActionsChange?: (active: Set<J2meAction>) => void;
+}
+
+async function waitForCheerpJLoader(timeoutMs = 20000): Promise<void> {
+  if (typeof window.cheerpjInit === 'function') return;
+  const start = performance.now();
+  while (typeof window.cheerpjInit !== 'function') {
+    if (performance.now() - start > timeoutMs) {
+      throw new Error('Không tải được CheerpJ loader.js từ cjrtnc.leaningtech.com.');
+    }
+    await new Promise((r) => setTimeout(r, 40));
+  }
+}
+
+export class J2meRuntime {
+  private readonly options: RuntimeOptions;
+  private readonly evtQueue = new EventQueue();
+  private readonly keyRepeat = new KeyRepeatManager();
+  private readonly heldSources = new Map<J2meAction, Set<string>>();
+  private readonly activeActions = new Set<J2meAction>();
+
+  private appId = '';
+  private midiCtx: AudioContext | null = null;
+  private muted = false;
+  private canvasCtx: CanvasRenderingContext2D | null = null;
+  private started = false;
+
+  constructor(options: RuntimeOptions) {
+    this.options = options;
+    this.muted = options.muted;
+    window.evtQueue = this.evtQueue;
+  }
+
+  getAppId(): string {
+    return this.appId;
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  async boot(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+
+    const ctx = this.options.canvas.getContext('2d');
+    if (!ctx) {
+      this.options.onStatus({ phase: 'error', message: 'Không khởi tạo được Canvas 2D context.' });
+      return;
+    }
+    this.canvasCtx = ctx;
+
+    this.keyRepeat.register((kind, key, args) => {
+      if (kind === 'click') return;
+      const action = key as J2meAction;
+      const meta = ACTION_META_MAP[action];
+      if (!meta) return;
+      this.evtQueue.queueEvent({
+        kind: kind === 'up' ? 'keyup' : 'keydown',
+        args: [meta.freej2meCode, args.symbol, args.ctrlKey, args.shiftKey],
+      });
+    });
+
+    try {
+      const baseHref = import.meta.env.BASE_URL || '/';
+      const runtimeUrl = (subpath: string) => new URL(`${baseHref}runtime/${subpath}`, location.origin).href;
+
+      this.options.onStatus({
+        phase: 'loading-cheerpj',
+        message: 'Đang tải CheerpJ WASM & thư viện cầu nối...',
+        progress: 8,
+      });
+
+      const [
+        libMediaMod,
+        libMidiMod,
+        canvasFontNatives,
+        canvasGraphicsNatives,
+        gles2Natives,
+        jsReferenceNatives,
+        mediaBridgeNatives,
+        midiBridgeNatives,
+      ] = await Promise.all([
+        import(/* @vite-ignore */ runtimeUrl('libmedia/libmedia.js')),
+        import(/* @vite-ignore */ runtimeUrl('libmidi/libmidi.js')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libcanvasfont.js')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libcanvasgraphics.js')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libgles2.js')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libjsreference.js')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libmediabridge.js')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libmidibridge.js')),
+        waitForCheerpJLoader(),
+      ]);
+
+      const { LibMedia } = libMediaMod;
+      const { LibMidi, createUnlockingAudioContext } = libMidiMod;
+
+      // Initialize LibMidi asynchronously in the background so it never blocks CheerpJ boot
+      this.midiCtx = createUnlockingAudioContext() as AudioContext;
+      const libmidi = new LibMidi(this.midiCtx);
+      window.libmidi = libmidi;
+      window.__libmidiReady = libmidi
+        .init()
+        .then(() => {
+          libmidi.midiPlayer.addEventListener('end-of-media', (e: any) => {
+            this.evtQueue.queueEvent({ kind: 'player-eom', player: e.target });
+          });
+          this.applyAudioMuteState();
+        })
+        .catch((err: unknown) => {
+          console.warn('LibMidi init warning (non-fatal):', err);
+        });
+
+      const libmedia = new LibMedia();
+      libmedia.setMuted(this.muted);
+      window.libmedia = libmedia;
+      this.applyAudioMuteState();
+
+      this.options.onStatus({
+        phase: 'loading-cheerpj',
+        message: 'Đang khởi động OpenJDK WebAssembly (lần đầu ~15–25s)...',
+        progress: 22,
+      });
+
+      const screenCtx = this.canvasCtx;
+      const onTitle = this.options.onTitle;
+      const onIcon = this.options.onIcon;
+      const onCanvasSize = this.options.onCanvasSize;
+      const onStatus = this.options.onStatus;
+
+      await window.cheerpjInit({
+        enableDebug: false,
+        status: 'none',
+        preloadProgress: (loaded: number, total: number) => {
+          if (total > 0) {
+            const pct = Math.min(82, Math.max(22, Math.round(22 + (loaded / total) * 60)));
+            onStatus({
+              phase: 'loading-cheerpj',
+              message: `Đang tải JVM runtime (${Math.round((loaded / total) * 100)}%)...`,
+              progress: pct,
+            });
+          }
+        },
+        natives: {
+          ...canvasFontNatives.default,
+          ...canvasGraphicsNatives.default,
+          ...gles2Natives.default,
+          ...jsReferenceNatives.default,
+          ...mediaBridgeNatives.default,
+          ...midiBridgeNatives.default,
+          Java_pl_zb3_freej2me_bridge_shell_Shell_setTitle: async (_lib: any, title: string) => {
+            if (title) {
+              document.title = `${title} — Web J2ME`;
+              onTitle?.(title);
+            }
+          },
+          Java_pl_zb3_freej2me_bridge_shell_Shell_setIcon: async (_lib: any, iconBytes: any) => {
+            if (iconBytes?.buffer) {
+              const url = await blobToDataUrl(new Blob([iconBytes.buffer], { type: 'image/png' }));
+              if (url) {
+                setFavicon(url);
+                onIcon?.(url);
+              }
+            }
+          },
+          Java_pl_zb3_freej2me_bridge_shell_Shell_getScreenCtx: async () => screenCtx,
+          Java_pl_zb3_freej2me_bridge_shell_Shell_setCanvasSize: async (_lib: any, width: number, height: number) => {
+            screenCtx.canvas.width = width;
+            screenCtx.canvas.height = height;
+            screenCtx.imageSmoothingEnabled = false;
+            onCanvasSize(width, height);
+            const resolvedAppId = this.appId || (await readFirstAppIdFromVfs());
+            if (resolvedAppId) this.appId = resolvedAppId;
+            onStatus({
+              phase: 'running',
+              message: `Đang chạy (${width}×${height})`,
+              progress: 100,
+              appId: this.appId,
+            });
+          },
+          Java_pl_zb3_freej2me_bridge_shell_Shell_waitForAndDispatchEvents: async (lib: any, listener: any) => {
+            const KeyEvent = await lib.pl.zb3.freej2me.bridge.shell.KeyEvent;
+            const PointerEvent = await lib.pl.zb3.freej2me.bridge.shell.PointerEvent;
+
+            const evt = await this.evtQueue.waitForEvent();
+            if (evt.kind === 'keydown' && evt.args) {
+              await listener.keyPressed(await new KeyEvent(...evt.args));
+            } else if (evt.kind === 'keyup' && evt.args) {
+              await listener.keyReleased(await new KeyEvent(...evt.args));
+            } else if (evt.kind === 'pointerpressed' && evt.x !== undefined && evt.y !== undefined) {
+              await listener.pointerPressed(await new PointerEvent(evt.x, evt.y));
+            } else if (evt.kind === 'pointerdragged' && evt.x !== undefined && evt.y !== undefined) {
+              await listener.pointerDragged(await new PointerEvent(evt.x, evt.y));
+            } else if (evt.kind === 'pointerreleased' && evt.x !== undefined && evt.y !== undefined) {
+              await listener.pointerReleased(await new PointerEvent(evt.x, evt.y));
+            } else if (evt.kind === 'player-eom') {
+              await listener.playerEOM(evt.player);
+            } else if (evt.kind === 'player-video-frame') {
+              await listener.playerVideoFrame(evt.player);
+            }
+          },
+          Java_pl_zb3_freej2me_bridge_shell_Shell_restart: async () => {
+            location.reload();
+          },
+          Java_pl_zb3_freej2me_bridge_shell_Shell_exit: async () => {
+            location.reload();
+          },
+          Java_pl_zb3_freej2me_bridge_shell_Shell_sthop: async () => {},
+          Java_pl_zb3_freej2me_bridge_shell_Shell_say: async (_lib: any, msg: string) => {
+            console.log('[FreeJ2ME]', msg);
+          },
+          Java_pl_zb3_freej2me_bridge_shell_Shell_sayObject: async (_lib: any, label: string, obj: unknown) => {
+            console.log('[FreeJ2ME]', label, obj);
+          },
+        },
+      });
+
+      this.options.onStatus({
+        phase: 'loading-jar',
+        message: 'Đang nạp FreeJ2ME & ./bolac109.jar...',
+        progress: 86,
+      });
+
+      const cleanBase = baseHref.replace(/\/$/, '');
+      const cheerpjWebRoot = `/app${cleanBase}`;
+
+      const [lib, pending] = await Promise.all([
+        window.cheerpjRunLibrary(`${cheerpjWebRoot}/runtime/freej2me-web.jar`),
+        consumePendingImport(),
+      ]);
+
+      const FreeJ2ME = await lib.org.recompile.freej2me.FreeJ2ME;
+
+      // Fast path: if no pending import and using default 240x320 ratio, let Java handle init in 1 single call!
+      let launchArgs: string[];
+      const existingAppId = await readFirstAppIdFromVfs();
+
+      if (!pending && this.options.screenRatio === '240x320' && !existingAppId) {
+        launchArgs = ['jar', `${cheerpjWebRoot}/bolac109.jar`];
+      } else {
+        const launcherUtil = await lib.pl.zb3.freej2me.launcher.LauncherUtil;
+
+        if (pending) {
+          if (pending.kind === 'zip') {
+            await launcherUtil.importData(new Int8Array(pending.bytes));
+          } else if (pending.kind === 'json') {
+            const Files = await lib.java.nio.file.Files;
+            const Paths = await lib.java.nio.file.Paths;
+            const targetAppId = pending.bundle.appId;
+            const rmsDir = await Paths.get(`/files/${targetAppId}/rms`);
+            await Files.createDirectories(rmsDir);
+            for (const [name, b64] of Object.entries(pending.bundle.records)) {
+              if (!name || name.includes('/') || name.includes('..')) continue;
+              const bytes = base64ToUint8(b64);
+              const path = await Paths.get(`/files/${targetAppId}/rms/${name}`);
+              await Files.write(path, new Int8Array(bytes.buffer));
+            }
+          }
+        }
+
+        let resolvedAppId = existingAppId;
+        if (!resolvedAppId) {
+          const FileCls = await lib.java.io.File;
+          const MIDletLoader = await lib.org.recompile.mobile.MIDletLoader;
+          const jarFile = await new FileCls(`${cheerpjWebRoot}/bolac109.jar`);
+          const loader = await MIDletLoader.getMIDletLoader(jarFile);
+          await launcherUtil.ensureAppId(loader, 'bolac109.jar');
+          const fetchedId: string = await loader.getAppId();
+          resolvedAppId = fetchedId;
+          await launcherUtil.initApp(jarFile, loader, null, null, null);
+        }
+        const appId = resolvedAppId as string;
+        this.appId = appId;
+
+        // Only override width/height config if custom ratio or switching back after 320x240
+        const [widthStr, heightStr] = this.options.screenRatio.split('x');
+        const currentConf = await readConfigWidthHeight(appId);
+        if (!currentConf || currentConf.width !== widthStr || currentConf.height !== heightStr) {
+          const HashMap = await lib.java.util.HashMap;
+          const settingsMap = await new HashMap();
+          await Promise.all([
+            settingsMap.put('width', widthStr),
+            settingsMap.put('height', heightStr),
+            settingsMap.put('sound', 'on'),
+            settingsMap.put('phone', 'Nokia'),
+          ]);
+          await launcherUtil.saveApp(appId, settingsMap, null, null);
+        }
+
+        launchArgs = ['app', appId];
+      }
+
+      this.options.onStatus({
+        phase: 'loading-jar',
+        message: 'Đang khởi chạy game Bộ Lạc 1.0.9...',
+        progress: 94,
+      });
+
+      FreeJ2ME.main(launchArgs).catch((err: any) => {
+        console.error('FreeJ2ME runtime error:', err);
+        this.options.onStatus({
+          phase: 'error',
+          message: 'FreeJ2ME gặp lỗi khi chạy game.',
+          appId: this.appId,
+        });
+      });
+
+      setTimeout(async () => {
+        if (!this.appId) {
+          this.appId = (await readFirstAppIdFromVfs()) || '';
+        }
+        if (!this.appId) return;
+        const recs = await listAndReadRmsRecords(this.appId);
+        this.options.onStatus({
+          phase: 'running',
+          message: `Đang chạy (${this.options.screenRatio.replace('x', '×')})`,
+          progress: 100,
+          appId: this.appId,
+          rmsFiles: Object.keys(recs),
+        });
+      }, 2000);
+    } catch (err: any) {
+      console.error('Boot failure:', err);
+      this.options.onStatus({
+        phase: 'error',
+        message: err?.message || 'Không thể khởi động trình giả lập J2ME.',
+      });
+    }
+  }
+
+  unlockAudio(): void {
+    if (this.midiCtx && this.midiCtx.state === 'suspended') {
+      void this.midiCtx.resume();
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.applyAudioMuteState();
+  }
+
+  private applyAudioMuteState(): void {
+    if (window.libmidi?.midiPlayer) {
+      window.libmidi.midiPlayer.volume = this.muted ? 0 : 1;
+    }
+    if (window.libmedia?.setMuted) {
+      window.libmedia.setMuted(this.muted);
+    }
+  }
+
+  pressAction(action: J2meAction, sourceId: string): void {
+    this.unlockAudio();
+    let set = this.heldSources.get(action);
+    if (!set) {
+      set = new Set();
+      this.heldSources.set(action, set);
+    }
+    const wasEmpty = set.size === 0;
+    set.add(sourceId);
+    if (wasEmpty) {
+      const meta = ACTION_META_MAP[action];
+      this.keyRepeat.post(true, action, {
+        symbol: meta.symbolCharCode,
+        ctrlKey: false,
+        shiftKey: false,
+      });
+      this.activeActions.add(action);
+      this.options.onActiveActionsChange?.(new Set(this.activeActions));
+    }
+  }
+
+  releaseAction(action: J2meAction, sourceId: string): void {
+    const set = this.heldSources.get(action);
+    if (!set) return;
+    set.delete(sourceId);
+    if (set.size === 0) {
+      const meta = ACTION_META_MAP[action];
+      this.keyRepeat.post(false, action, {
+        symbol: meta.symbolCharCode,
+        ctrlKey: false,
+        shiftKey: false,
+      });
+      this.activeActions.delete(action);
+      this.options.onActiveActionsChange?.(new Set(this.activeActions));
+    }
+  }
+
+  releaseAllForSourcePrefix(prefix: string): void {
+    for (const [action, set] of this.heldSources.entries()) {
+      let changed = false;
+      for (const src of [...set]) {
+        if (src.startsWith(prefix)) {
+          set.delete(src);
+          changed = true;
+        }
+      }
+      if (changed && set.size === 0) {
+        const meta = ACTION_META_MAP[action];
+        this.keyRepeat.post(false, action, {
+          symbol: meta.symbolCharCode,
+          ctrlKey: false,
+          shiftKey: false,
+        });
+        this.activeActions.delete(action);
+      }
+    }
+    this.options.onActiveActionsChange?.(new Set(this.activeActions));
+  }
+
+  queuePointer(kind: 'pointerpressed' | 'pointerdragged' | 'pointerreleased', x: number, y: number): void {
+    this.unlockAudio();
+    this.evtQueue.queueEvent({ kind, x, y });
+  }
+}
+
+async function readFirstAppIdFromVfs(): Promise<string | null> {
+  if (typeof window.cjFileBlob !== 'function') return null;
+  try {
+    const blob = await window.cjFileBlob('/files/apps.list');
+    if (!blob) return null;
+    const text = (await blob.text()).trim();
+    const first = text.split(/\r?\n/)[0]?.trim();
+    if (!first) return null;
+    const jarBlob = await window.cjFileBlob(`/files/${first}/app.jar`);
+    return jarBlob ? first : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readConfigWidthHeight(appId: string): Promise<{ width: string; height: string } | null> {
+  if (typeof window.cjFileBlob !== 'function') return null;
+  try {
+    const blob = await window.cjFileBlob(`/files/${appId}/config/settings.conf`);
+    if (!blob) return null;
+    const text = await blob.text();
+    const map: Record<string, string> = {};
+    for (const line of text.split(/\r?\n/)) {
+      const idx = line.indexOf(':');
+      if (idx > 0) {
+        map[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+      }
+    }
+    if (map.width && map.height) {
+      return { width: map.width, height: map.height };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function blobToDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function setFavicon(href: string): void {
+  let link = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'icon';
+    document.head.appendChild(link);
+  }
+  link.href = href;
+}

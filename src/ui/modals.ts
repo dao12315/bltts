@@ -1,0 +1,222 @@
+import {
+  ACTION_META,
+  DEFAULT_KEY_BINDINGS,
+  formatKeyCode,
+  saveKeyBindings,
+} from '../controls/keymap';
+import type { J2meAction, KeyBindings } from '../types';
+
+export interface KeymapModalController {
+  open: () => void;
+  close: () => void;
+  isOpen: () => boolean;
+}
+
+export function createKeymapModal(
+  container: HTMLElement,
+  getBindings: () => KeyBindings,
+  onUpdate: (next: KeyBindings) => void
+): KeymapModalController {
+  let listening: { action: J2meAction; slot: number } | null = null;
+  let openState = false;
+
+  const render = () => {
+    const bindings = getBindings();
+    const rowsHtml = ACTION_META.map((meta) => {
+      const codes = bindings[meta.action] ?? [];
+      const chip0 = codes[0] ?? '';
+      const chip1 = codes[1] ?? '';
+      const is0 = listening?.action === meta.action && listening?.slot === 0;
+      const is1 = listening?.action === meta.action && listening?.slot === 1;
+      return `
+        <div class="keymap-row">
+          <span>${meta.label}</span>
+          <div class="keymap-keys">
+            <button type="button" class="key-chip ${is0 ? 'listening' : ''}" data-bind-action="${meta.action}" data-bind-slot="0">
+              ${is0 ? 'Nhấn phím...' : formatKeyCode(chip0)}
+            </button>
+            <button type="button" class="key-chip ${is1 ? 'listening' : ''}" data-bind-action="${meta.action}" data-bind-slot="1">
+              ${is1 ? 'Nhấn phím...' : formatKeyCode(chip1)}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Cấu hình phím">
+        <div class="modal-header">
+          <h2>Cấu hình bàn phím PC (Keymap)</h2>
+          <button type="button" class="modal-close" data-close-modal>✕</button>
+        </div>
+        <div class="modal-body">
+          <p style="margin:0 0 12px;color:var(--text-muted);font-size:0.82rem;">
+            Nhấn vào ô phím bất kỳ rồi nhấn phím mới trên bàn phím để gán lại. Nhấn <span class="kbd-tag">Esc</span> để hủy chọn.
+          </p>
+          <div class="keymap-list">${rowsHtml}</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="tb-btn pill" data-reset-keymap>Khôi phục mặc định</button>
+          <button type="button" class="tb-btn active" data-close-modal>Xong</button>
+        </div>
+      </div>
+    `;
+  };
+
+  const onWindowKeyDown = (e: KeyboardEvent) => {
+    if (!openState || !listening) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (e.code === 'Escape') {
+      listening = null;
+      render();
+      return;
+    }
+
+    const next = structuredClone(getBindings());
+    // Remove this physical key from any other slot to avoid conflicts
+    for (const act of Object.keys(next) as J2meAction[]) {
+      next[act] = next[act].map((c) => (c === e.code ? '' : c));
+    }
+    const arr = next[listening.action];
+    while (arr.length <= listening.slot) arr.push('');
+    arr[listening.slot] = e.code;
+
+    saveKeyBindings(next);
+    onUpdate(next);
+    listening = null;
+    render();
+  };
+
+  container.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    if (target === container || target.closest('[data-close-modal]')) {
+      close();
+      return;
+    }
+    if (target.closest('[data-reset-keymap]')) {
+      const fresh = structuredClone(DEFAULT_KEY_BINDINGS);
+      saveKeyBindings(fresh);
+      onUpdate(fresh);
+      listening = null;
+      render();
+      return;
+    }
+    const chip = target.closest<HTMLElement>('[data-bind-action]');
+    if (chip) {
+      const action = chip.dataset.bindAction as J2meAction;
+      const slot = Number(chip.dataset.bindSlot ?? '0');
+      listening = { action, slot };
+      render();
+    }
+  });
+
+  const open = () => {
+    openState = true;
+    listening = null;
+    render();
+    container.classList.remove('hidden');
+    window.addEventListener('keydown', onWindowKeyDown, true);
+  };
+
+  const close = () => {
+    openState = false;
+    listening = null;
+    container.classList.add('hidden');
+    window.removeEventListener('keydown', onWindowKeyDown, true);
+  };
+
+  return {
+    open,
+    close,
+    isOpen: () => openState,
+  };
+}
+
+export function renderModGuideModal(container: HTMLElement): { open: () => void; close: () => void } {
+  container.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="Hướng dẫn phím Mod">
+      <div class="modal-header">
+        <h2>Hướng dẫn Mod & Phím tắt (Bộ Lạc 1.0.9)</h2>
+        <button type="button" class="modal-close" data-close-guide>✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="guide-section">
+          <h3>1. Phím mở Menu Mod & Xác nhận (từ mã nguồn ModControls / UnlockPrompt)</h3>
+          <table class="guide-table">
+            <thead>
+              <tr><th>Thao tác</th><th>Phím J2ME</th><th>Phím PC mặc định</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Mở Menu Tạm dừng / Mod</td>
+                <td>Phím mềm Phải <span class="kbd-tag">R</span> / <span class="kbd-tag">#</span></td>
+                <td><span class="kbd-tag">E</span> / <span class="kbd-tag">F2</span> / <span class="kbd-tag">X</span></td>
+              </tr>
+              <tr>
+                <td>Kích hoạt Mod (trong Pause Menu)</td>
+                <td>Chọn <b>Bật cheat</b> / <b>Cheat</b> bằng <span class="kbd-tag">OK</span> hoặc <span class="kbd-tag">5</span></td>
+                <td><span class="kbd-tag">Enter</span> / <span class="kbd-tag">5</span></td>
+              </tr>
+              <tr>
+                <td>Xác nhận UnlockPrompt (mở khóa giới hạn)</td>
+                <td><span class="kbd-tag">L</span> / <span class="kbd-tag">*</span> / <span class="kbd-tag">OK</span> / <span class="kbd-tag">5</span> (Bỏ qua: <span class="kbd-tag">R</span> / <span class="kbd-tag">#</span>)</td>
+                <td><span class="kbd-tag">Q</span> / <span class="kbd-tag">Enter</span> / <span class="kbd-tag">Z</span></td>
+              </tr>
+              <tr>
+                <td>Đóng thông báo CheatNotice</td>
+                <td><span class="kbd-tag">OK</span> / <span class="kbd-tag">5</span> / <span class="kbd-tag">L</span></td>
+                <td><span class="kbd-tag">Enter</span> / <span class="kbd-tag">Q</span></td>
+              </tr>
+              <tr>
+                <td>Quay lại menu trước</td>
+                <td>Phím mềm Phải <span class="kbd-tag">R</span> / <span class="kbd-tag">#</span></td>
+                <td><span class="kbd-tag">E</span> / <span class="kbd-tag">F2</span> / <span class="kbd-tag">X</span></td>
+              </tr>
+              <tr>
+                <td>Bật nhạc nền MP3 (<code>promax.mp3</code>)</td>
+                <td>Tùy chọn (Options) → <b>Chọn nhạc</b> → <b>ProMax</b></td>
+                <td>Điều hướng <span class="kbd-tag">↑↓</span> + <span class="kbd-tag">Enter</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="guide-section">
+          <h3>2. Các nhóm tính năng Mod (GroupedCheat)</h3>
+          <table class="guide-table">
+            <tbody>
+              <tr><td><b>Tốc độ game</b></td><td>Tăng tốc độ chạy game (×1 / ×2)</td></tr>
+              <tr><td><b>Tài nguyên</b></td><td>Vô hạn tài nguyên, nhân số lượng tài nguyên (×1 → ×5), thêm thú (Lợn rừng / Hươu)</td></tr>
+              <tr><td><b>Dân làng</b></td><td>Thêm dân mình, thêm trẻ em, thêm dân địch, trẻ em lớn ngay, giới hạn dân (tới 100)</td></tr>
+              <tr><td><b>Dụng cụ & Vũ khí</b></td><td>Thêm vũ khí, bẫy (lưới / lò xo / hầm), Combo ×99, tối ưu sức mạnh & tự trang bị</td></tr>
+              <tr><td><b>Công trình</b></td><td>Xong công trình ngay, xây nhanh, thêm công trình không giới hạn, onehit công trình</td></tr>
+              <tr><td><b>Vippro</b></td><td>Onehit, Bất tử, Mở toàn bộ bản đồ</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="guide-section" style="margin-bottom:0;">
+          <h3>3. Lưu ý cảm ứng</h3>
+          <p style="margin:0;color:var(--text-muted);font-size:0.82rem;">
+            Game gốc chỉ xử lý phím cứng (không có <code>pointerPressed</code>). Chế độ <b>Touch-to-Key</b> (bật mặc định) cho phép vuốt trực tiếp trên màn hình để di chuyển 4 hướng và chạm để bấm OK.
+          </p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="tb-btn active" data-close-guide>Đóng</button>
+      </div>
+    </div>
+  `;
+
+  const open = () => container.classList.remove('hidden');
+  const close = () => container.classList.add('hidden');
+
+  container.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    if (target === container || target.closest('[data-close-guide]')) {
+      close();
+    }
+  });
+
+  return { open, close };
+}
