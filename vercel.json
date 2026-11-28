@@ -3,6 +3,11 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "git": {
+    "deploymentEnabled": {
+      "game-data": false
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
@@ -20,14 +25,19 @@
     {
       "source": "/(.*)\\.jar",
       "headers": [
-        { "key": "Content-Type", "value": "application/java-archive" },
-        { "key": "Cache-Control", "value": "public, max-age=86400" }
+        { "key": "Content-Type", "value": "application/java-archive" }
       ]
     },
     {
       "source": "/runtime/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=86400" }
+      ]
+    },
+    {
+      "source": "/bolac109.jar",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]
     }
   ]

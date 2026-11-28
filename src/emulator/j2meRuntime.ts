@@ -354,6 +354,12 @@ export class J2meRuntime {
         const appId = resolvedAppId as string;
         this.appId = appId;
 
+        // 'app' mode runs the copy installed in the VFS on first launch, so a redeployed jar would never be
+        // picked up. Refresh that copy when the served jar differs (saves and config live elsewhere and are kept).
+        if (existingAppId) {
+          await refreshInstalledJar(lib, appId, `${cleanBase}/bolac109.jar`);
+        }
+
         // Only override width/height config if custom ratio or switching back after 320x240
         const [widthStr, heightStr] = this.options.screenRatio.split('x');
         const currentConf = await readConfigWidthHeight(appId);
@@ -506,6 +512,34 @@ async function readFirstAppIdFromVfs(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+async function refreshInstalledJar(lib: any, appId: string, jarUrl: string): Promise<void> {
+  if (typeof window.cjFileBlob !== 'function') return;
+  try {
+    const res = await fetch(jarUrl, { cache: 'no-cache' });
+    if (!res.ok) return;
+    const served = new Uint8Array(await res.arrayBuffer());
+    const installedBlob = await window.cjFileBlob(`/files/${appId}/app.jar`);
+    const installed = installedBlob ? new Uint8Array(await installedBlob.arrayBuffer()) : null;
+    if (installed && bytesEqual(installed, served)) return;
+    const FileCls = await lib.java.io.File;
+    const launcherUtil = await lib.pl.zb3.freej2me.launcher.LauncherUtil;
+    const target = await new FileCls(`/files/${appId}/app.jar`);
+    await launcherUtil.copyJar(new Int8Array(served.buffer), target);
+    console.info(`[J2ME] Updated installed game jar (${served.byteLength} bytes).`);
+  } catch (err) {
+    // Keep playing the installed copy if the check fails (e.g. offline).
+    console.warn('[J2ME] Could not check for a newer game jar:', err);
+  }
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 async function readConfigWidthHeight(appId: string): Promise<{ width: string; height: string } | null> {

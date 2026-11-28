@@ -1,4 +1,15 @@
 import './styles.css';
+import {
+  CloudError,
+  getSession,
+  getSyncState,
+  hashBundle,
+  login as cloudLogin,
+  logout as cloudLogout,
+  pullSave,
+  pushSave,
+  setSyncState,
+} from './cloud/cloudSave';
 import { buildCodeLookup, loadKeyBindings } from './controls/keymap';
 import { attachCanvasTouch, attachVirtualKeypad } from './controls/touchInput';
 import { J2meRuntime } from './emulator/j2meRuntime';
@@ -9,7 +20,7 @@ import {
   switchToProfile,
 } from './emulator/profileManager';
 import { exportSaveBundle, queuePendingImport } from './emulator/saveManager';
-import type { J2meAction, KeyBindings, LocalProfileSummary, ScreenRatioMode } from './types';
+import type { J2meAction, KeyBindings, LocalProfileSummary, SaveFileBundle, ScreenRatioMode } from './types';
 import { createKeymapModal, createSettingsModal, renderModGuideModal } from './ui/modals';
 
 const RATIO_STORAGE_KEY = 'bolac.screenRatio.v1';
@@ -228,6 +239,7 @@ const runtime = new J2meRuntime({
       clearInterval(bootTimer);
       loadingOverlay.classList.add('hidden');
       fitCanvasToBezel();
+      void checkServerSaveOnStartup();
     } else if (st.phase === 'error') {
       clearInterval(bootTimer);
       loadingOverlay.classList.remove('hidden');
@@ -308,6 +320,72 @@ const doExportSave = async () => {
   showToast(count > 0 ? `Đã xuất ${count} bản ghi save & map từ IndexedDB!` : 'Đã xuất file save (chưa có dữ liệu chơi).');
 };
 
+const CLOUD_AUTOSAVE_MS = 2 * 60 * 1000;
+let cloudBusy = false;
+let startupCheckDone = false;
+
+async function withCloudBusy(task: () => Promise<void>): Promise<void> {
+  if (cloudBusy) return;
+  cloudBusy = true;
+  settingsModal.refresh();
+  try {
+    await task();
+  } catch (err) {
+    showToast(err instanceof CloudError ? err.message : 'Lỗi lưu trữ online.');
+  } finally {
+    cloudBusy = false;
+    settingsModal.refresh();
+  }
+}
+
+/** Uploads the current save unless it matches what this device last synced. Returns false when nothing was sent. */
+async function uploadIfChanged(force: boolean): Promise<boolean> {
+  const appId = runtime.getAppId();
+  if (!getSession() || !appId) return false;
+  const bundle = await exportSaveBundle(appId);
+  if (!force && getSyncState()?.hash === (await hashBundle(bundle))) return false;
+  await pushSave(bundle);
+  return true;
+}
+
+/** Replaces the local game data with the server copy and restarts the game to load it. */
+async function applyServerSave(bundle: SaveFileBundle, updatedAt: string | null): Promise<void> {
+  const session = getSession();
+  if (!session) return;
+  setSyncState({ user: session.user, hash: await hashBundle(bundle), updatedAt: updatedAt ?? new Date().toISOString() });
+  await queuePendingImport({ kind: 'json', bundle, replaceAll: true });
+  showToast('Đang nạp save từ server...');
+  setTimeout(() => location.reload(), 400);
+}
+
+/** Offers the server save when another device stored something newer than what this device last synced. */
+async function checkServerSaveOnStartup(): Promise<void> {
+  if (startupCheckDone || !getSession()) return;
+  startupCheckDone = true;
+  try {
+    const remote = await pullSave();
+    const synced = getSyncState();
+    if (!remote.bundle || !remote.updatedAt || (synced && remote.updatedAt <= synced.updatedAt)) return;
+    const when = new Date(remote.updatedAt).toLocaleString('vi-VN');
+    if (window.confirm(`Server có bản lưu mới hơn (lúc ${when}). Tải về và chơi tiếp từ bản đó?`)) {
+      await applyServerSave(remote.bundle, remote.updatedAt);
+    }
+  } catch (err) {
+    console.warn('[cloud] startup check failed:', err);
+  }
+}
+
+setInterval(() => {
+  if (!getSession() || cloudBusy) return;
+  void uploadIfChanged(false).catch((err) => console.warn('[cloud] autosave failed:', err));
+}, CLOUD_AUTOSAVE_MS);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && getSession() && !cloudBusy) {
+    void uploadIfChanged(false).catch(() => {});
+  }
+});
+
 const settingsModal = createSettingsModal(document.getElementById('settings-modal')!, {
   getRatio: () => screenRatio,
   getTouchToKey: () => touchToKey,
@@ -372,6 +450,62 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
       }
     })();
   },
+  getCloud: () => ({ user: getSession()?.user ?? null, lastSync: getSyncState()?.updatedAt ?? null, busy: cloudBusy }),
+  onCloudLogin: (user, pass) =>
+    void withCloudBusy(async () => {
+      const session = await cloudLogin(user, pass);
+      startupCheckDone = true;
+      const remote = await pullSave();
+      if (remote.bundle) {
+        const when = remote.updatedAt ? new Date(remote.updatedAt).toLocaleString('vi-VN') : '';
+        if (window.confirm(`Tải tiến trình của "${session.user}" đã lưu trên server (${when})? Dữ liệu chơi trên máy này sẽ được thay thế.`)) {
+          await applyServerSave(remote.bundle, remote.updatedAt);
+          return;
+        }
+        showToast(`Đã đăng nhập "${session.user}". Lần lưu tới sẽ ghi đè bản trên server.`);
+        return;
+      }
+      const appId = runtime.getAppId();
+      const keepLocal = window.confirm(
+        `Tài khoản "${session.user}" chưa có dữ liệu trên server.\nOK: dùng tiến trình đang có trên máy này.\nHủy: bắt đầu mới từ đầu.`
+      );
+      if (!keepLocal && appId) {
+        const fresh: SaveFileBundle = { format: 'bolac-rms-v1', exportedAt: new Date().toISOString(), appId, records: {} };
+        await pushSave(fresh);
+        await applyServerSave(fresh, getSyncState()?.updatedAt ?? null);
+        return;
+      }
+      const uploaded = await uploadIfChanged(true);
+      showToast(uploaded ? `Đã đăng nhập "${session.user}" và lưu tiến trình hiện tại lên server.` : `Đã đăng nhập "${session.user}".`);
+    }),
+  onCloudSave: () =>
+    void withCloudBusy(async () => {
+      const uploaded = await uploadIfChanged(true);
+      showToast(uploaded ? 'Đã lưu save & bản đồ lên server!' : 'Game chưa khởi động xong.');
+    }),
+  onCloudLoad: () =>
+    void withCloudBusy(async () => {
+      const remote = await pullSave();
+      if (!remote.bundle) {
+        showToast('Server chưa có bản lưu cho tài khoản này.');
+        return;
+      }
+      const when = remote.updatedAt ? new Date(remote.updatedAt).toLocaleString('vi-VN') : '';
+      if (window.confirm(`Thay dữ liệu chơi trên máy này bằng bản trên server (${when})?`)) {
+        await applyServerSave(remote.bundle, remote.updatedAt);
+      }
+    }),
+  onCloudLogout: () =>
+    void withCloudBusy(async () => {
+      if (!window.confirm('Đăng xuất tài khoản online? Tiến trình sẽ được lưu lên server trước khi đăng xuất.')) return;
+      try {
+        await uploadIfChanged(false);
+      } catch (err) {
+        if (!window.confirm('Không lưu được lên server. Vẫn đăng xuất?')) throw err;
+      }
+      cloudLogout();
+      showToast('Đã đăng xuất.');
+    }),
 });
 
 void ensureDefaultProfile().then((res) => {

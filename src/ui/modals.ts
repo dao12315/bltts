@@ -239,6 +239,48 @@ export interface SettingsModalOptions {
   onImportSave: () => void;
   onSwitchProfile: (id: string) => void;
   onCreateProfile: (name: string) => void;
+  getCloud: () => CloudPanelState;
+  onCloudLogin: (user: string, pass: string) => void;
+  onCloudLogout: () => void;
+  onCloudSave: () => void;
+  onCloudLoad: () => void;
+}
+
+export interface CloudPanelState {
+  user: string | null;
+  lastSync: string | null;
+  busy: boolean;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function renderCloudBlock(cloud: CloudPanelState): string {
+  const disabled = cloud.busy ? 'disabled' : '';
+  if (!cloud.user) {
+    return `
+      <div class="setting-block">
+        <div class="setting-label">☁️ Tài khoản online (lưu save & bản đồ lên server)</div>
+        <div class="profile-row">
+          <input id="cloud-user" class="profile-select" autocomplete="username" placeholder="Tài khoản" ${disabled} />
+          <input id="cloud-pass" class="profile-select" type="password" autocomplete="current-password" placeholder="Mật khẩu" ${disabled} />
+          <button type="button" class="tb-btn pill" data-cloud-login ${disabled}>${cloud.busy ? 'Đang đăng nhập...' : 'Đăng nhập'}</button>
+        </div>
+        <div class="profile-note">Đăng nhập để tiến trình chơi và bản đồ tự tạo được lưu lên server, chơi tiếp được trên thiết bị khác.</div>
+      </div>`;
+  }
+  const last = cloud.lastSync ? new Date(cloud.lastSync).toLocaleString('vi-VN') : 'chưa lưu lần nào';
+  return `
+    <div class="setting-block">
+      <div class="setting-label">☁️ Tài khoản online: <b>${escapeHtml(cloud.user)}</b></div>
+      <div class="setting-row-btns">
+        <button type="button" class="tb-btn pill" data-cloud-save ${disabled}>☁️ Lưu lên server</button>
+        <button type="button" class="tb-btn pill" data-cloud-load ${disabled}>⬇️ Tải từ server</button>
+        <button type="button" class="tb-btn pill" data-cloud-logout ${disabled}>Đăng xuất</button>
+      </div>
+      <div class="profile-note">Lần lưu gần nhất: ${escapeHtml(last)}. Game tự lưu lên server mỗi 2 phút khi có thay đổi.</div>
+    </div>`;
 }
 
 export function createSettingsModal(
@@ -303,6 +345,8 @@ export function createSettingsModal(
             </div>
           </div>
 
+          ${renderCloudBlock(opts.getCloud())}
+
           <div class="setting-block">
             <div class="setting-label">👤 Tài khoản cục bộ (Lưu tiến trình & Bản đồ)</div>
             <div class="profile-row">
@@ -338,6 +382,16 @@ export function createSettingsModal(
     profileSel?.addEventListener('change', () => {
       if (profileSel.value) opts.onSwitchProfile(profileSel.value);
     });
+
+    container.querySelector<HTMLInputElement>('#cloud-pass')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitCloudLogin();
+    });
+  };
+
+  const submitCloudLogin = () => {
+    const user = container.querySelector<HTMLInputElement>('#cloud-user')?.value.trim() ?? '';
+    const pass = container.querySelector<HTMLInputElement>('#cloud-pass')?.value ?? '';
+    if (user && pass) opts.onCloudLogin(user, pass);
   };
 
   container.addEventListener('click', (e) => {
@@ -382,6 +436,22 @@ export function createSettingsModal(
     }
     if (target.closest('[data-do-import]')) {
       opts.onImportSave();
+      return;
+    }
+    if (target.closest('[data-cloud-login]')) {
+      submitCloudLogin();
+      return;
+    }
+    if (target.closest('[data-cloud-save]')) {
+      opts.onCloudSave();
+      return;
+    }
+    if (target.closest('[data-cloud-load]')) {
+      opts.onCloudLoad();
+      return;
+    }
+    if (target.closest('[data-cloud-logout]')) {
+      opts.onCloudLogout();
       return;
     }
     if (target.closest('[data-create-profile]')) {
