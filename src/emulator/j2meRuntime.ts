@@ -14,6 +14,31 @@ export interface RuntimeOptions {
   onActiveActionsChange?: (active: Set<J2meAction>) => void;
 }
 
+const PRELOAD_RESOURCES: Record<string, number[]> = {
+  '/lt/8/jre/lib/rt.jar': [
+    0, 131072, 10354688, 10878976, 11403264, 11534336, 11665408, 12189696,
+    12320768, 12451840, 15204352, 15335424, 15466496, 15597568, 17694720,
+    17825792, 18087936, 18612224, 19005440, 19136512, 21102592, 21364736,
+    21495808, 21757952, 22151168, 22282240, 22413312, 23068672, 23199744,
+    23592960, 23724032, 27000832,
+  ],
+  '/lt/etc/users': [0, 131072],
+  '/lt/etc/localtime': [],
+  '/lt/8/jre/lib/cheerpj-awt.jar': [0, 131072],
+  '/lt/8/lib/ext/meta-index': [0, 131072],
+  '/lt/8/lib/ext': [],
+  '/lt/8/lib/ext/index.list': [],
+  '/lt/8/lib/ext/localedata.jar': [],
+  '/lt/8/jre/lib/jsse.jar': [0, 131072, 786432, 917504],
+  '/lt/8/jre/lib/jce.jar': [0, 131072],
+  '/lt/8/jre/lib/charsets.jar': [0, 131072, 1703936, 1835008],
+  '/lt/8/jre/lib/resources.jar': [0, 131072, 917504, 1179648],
+  '/lt/8/jre/lib/javaws.jar': [0, 131072, 1441792, 1703936],
+  '/lt/8/lib/ext/sunec.jar': [],
+  '/lt/8/lib/ext/sunjce_provider.jar': [],
+  '/lt/8/lib/ext/zipfs.jar': [],
+};
+
 async function waitForCheerpJLoader(timeoutMs = 20000): Promise<void> {
   if (typeof window.cheerpjInit === 'function') return;
   const start = performance.now();
@@ -141,9 +166,13 @@ export class J2meRuntime {
       const onCanvasSize = this.options.onCanvasSize;
       const onStatus = this.options.onStatus;
 
+      let cachedKeyEventCls: any = null;
+      let cachedPointerEventCls: any = null;
+
       await window.cheerpjInit({
         enableDebug: false,
         status: 'none',
+        preloadResources: PRELOAD_RESOURCES,
         preloadProgress: (loaded: number, total: number) => {
           if (total > 0) {
             const pct = Math.min(82, Math.max(22, Math.round(22 + (loaded / total) * 60)));
@@ -192,20 +221,24 @@ export class J2meRuntime {
             });
           },
           Java_pl_zb3_freej2me_bridge_shell_Shell_waitForAndDispatchEvents: async (lib: any, listener: any) => {
-            const KeyEvent = await lib.pl.zb3.freej2me.bridge.shell.KeyEvent;
-            const PointerEvent = await lib.pl.zb3.freej2me.bridge.shell.PointerEvent;
+            if (!cachedKeyEventCls) {
+              cachedKeyEventCls = await lib.pl.zb3.freej2me.bridge.shell.KeyEvent;
+            }
+            if (!cachedPointerEventCls) {
+              cachedPointerEventCls = await lib.pl.zb3.freej2me.bridge.shell.PointerEvent;
+            }
 
             const evt = await this.evtQueue.waitForEvent();
             if (evt.kind === 'keydown' && evt.args) {
-              await listener.keyPressed(await new KeyEvent(...evt.args));
+              await listener.keyPressed(await new cachedKeyEventCls(...evt.args));
             } else if (evt.kind === 'keyup' && evt.args) {
-              await listener.keyReleased(await new KeyEvent(...evt.args));
+              await listener.keyReleased(await new cachedKeyEventCls(...evt.args));
             } else if (evt.kind === 'pointerpressed' && evt.x !== undefined && evt.y !== undefined) {
-              await listener.pointerPressed(await new PointerEvent(evt.x, evt.y));
+              await listener.pointerPressed(await new cachedPointerEventCls(evt.x, evt.y));
             } else if (evt.kind === 'pointerdragged' && evt.x !== undefined && evt.y !== undefined) {
-              await listener.pointerDragged(await new PointerEvent(evt.x, evt.y));
+              await listener.pointerDragged(await new cachedPointerEventCls(evt.x, evt.y));
             } else if (evt.kind === 'pointerreleased' && evt.x !== undefined && evt.y !== undefined) {
-              await listener.pointerReleased(await new PointerEvent(evt.x, evt.y));
+              await listener.pointerReleased(await new cachedPointerEventCls(evt.x, evt.y));
             } else if (evt.kind === 'player-eom') {
               await listener.playerEOM(evt.player);
             } else if (evt.kind === 'player-video-frame') {
@@ -291,12 +324,10 @@ export class J2meRuntime {
         if (!currentConf || currentConf.width !== widthStr || currentConf.height !== heightStr) {
           const HashMap = await lib.java.util.HashMap;
           const settingsMap = await new HashMap();
-          await Promise.all([
-            settingsMap.put('width', widthStr),
-            settingsMap.put('height', heightStr),
-            settingsMap.put('sound', 'on'),
-            settingsMap.put('phone', 'Nokia'),
-          ]);
+          await settingsMap.put('width', widthStr);
+          await settingsMap.put('height', heightStr);
+          await settingsMap.put('sound', 'on');
+          await settingsMap.put('phone', 'Nokia');
           await launcherUtil.saveApp(appId, settingsMap, null, null);
         }
 

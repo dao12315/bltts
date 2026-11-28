@@ -188,7 +188,9 @@ function fitCanvasToBezel(): void {
 
 const resizeObserver = new ResizeObserver(() => fitCanvasToBezel());
 resizeObserver.observe(canvasHolder);
-window.addEventListener('resize', fitCanvasToBezel);
+window.addEventListener('resize', () => requestAnimationFrame(fitCanvasToBezel));
+window.addEventListener('orientationchange', () => setTimeout(fitCanvasToBezel, 80));
+document.addEventListener('fullscreenchange', () => setTimeout(fitCanvasToBezel, 60));
 
 function highlightActiveKeys(active: Set<J2meAction>): void {
   const buttons = handheldShell.querySelectorAll<HTMLElement>('[data-action]');

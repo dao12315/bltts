@@ -100,7 +100,7 @@ function createSerializedWrapper(methodsObject) {
 }
 
 
-const ctx = document.createElement('canvas').getContext('2d');
+const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 ctx.canvas.width = 10; ctx.canvas.height = 10;
 //document.body.appendChild(ctx.canvas);
 

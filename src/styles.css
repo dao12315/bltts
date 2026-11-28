@@ -473,27 +473,45 @@ body {
   border-radius: 16px;
 }
 
-/* Responsive: Tablet / Mobile Portrait & Landscape */
+/* Responsive: Tablet / Mobile Portrait */
 @media (max-width: 920px) {
+  .topbar {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .toolbar-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    width: 100%;
+    padding-bottom: 2px;
+  }
+
+  .toolbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
   .stage-wrapper {
     padding: 6px;
   }
 
   .handheld-shell {
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr auto;
+    grid-template-rows: minmax(0, 1fr) auto;
     grid-template-areas:
       'screen screen'
       'left right';
     width: 100%;
     height: 100%;
-    padding: 10px;
-    gap: 10px;
-    border-radius: 20px;
+    padding: 8px;
+    gap: 8px;
+    border-radius: 18px;
   }
 
   .handheld-shell.hide-numpad {
     grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
     grid-template-areas:
       'screen'
       'left';
@@ -513,13 +531,13 @@ body {
 
   .dpad-grid {
     grid-template-columns: repeat(3, clamp(42px, 13vw, 54px));
-    grid-template-rows: repeat(3, clamp(38px, 11vw, 48px));
+    grid-template-rows: repeat(3, clamp(38px, 10.5vw, 48px));
     gap: 5px;
   }
 
   .numpad-grid {
     grid-template-columns: repeat(3, clamp(40px, 12vw, 52px));
-    grid-template-rows: repeat(4, clamp(34px, 9.5vw, 42px));
+    grid-template-rows: repeat(4, clamp(34px, 9vw, 42px));
     gap: 5px;
   }
 
@@ -539,53 +557,95 @@ body {
   }
 }
 
-/* Mobile Landscape overlay / side-by-side translucent controls */
-@media (max-width: 920px) and (orientation: landscape) {
+/* Mobile / Compact Landscape: 3-column ergonomic handheld with ultra-slim 1-row topbar */
+@media (orientation: landscape) and (max-height: 560px), (max-width: 960px) and (orientation: landscape) {
   .topbar {
+    flex-wrap: nowrap;
     padding: 4px 10px;
+    gap: 8px;
   }
 
   .brand-text {
     display: none;
   }
 
+  .toolbar-actions {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 0;
+  }
+
+  .toolbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .stage-wrapper {
+    padding: 6px;
+  }
+
   .handheld-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'left screen right';
+    width: 100%;
+    height: 100%;
+    padding: 8px 12px;
+    gap: 10px;
+    border-radius: 20px;
+  }
+
+  .handheld-shell.hide-numpad {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'left screen';
+  }
+
+  .handheld-shell.compact-pad {
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'screen';
-    padding: 4px;
   }
 
   .pad-cluster {
-    position: absolute;
-    bottom: 10px;
-    z-index: 10;
-    background: rgba(11, 14, 20, calc(var(--pad-opacity, 0.85) * 0.35));
-    padding: 8px;
-    border-radius: 16px;
-    backdrop-filter: blur(4px);
+    position: static;
+    gap: 6px;
+    padding: 4px;
+    background: transparent;
+    backdrop-filter: none;
   }
 
-  .pad-left {
-    left: 10px;
-  }
-
-  .pad-right {
-    right: 10px;
+  .screen-bezel {
+    padding: 5px;
+    border-radius: 12px;
   }
 
   .dpad-grid {
-    grid-template-columns: repeat(3, 44px);
-    grid-template-rows: repeat(3, 38px);
+    grid-template-columns: repeat(3, clamp(36px, 11.5dvh, 48px));
+    grid-template-rows: repeat(3, clamp(34px, 10.5dvh, 44px));
+    gap: 5px;
   }
 
   .numpad-grid {
-    grid-template-columns: repeat(3, 40px);
-    grid-template-rows: repeat(4, 34px);
+    grid-template-columns: repeat(3, clamp(36px, 11dvh, 46px));
+    grid-template-rows: repeat(4, clamp(32px, 9.5dvh, 40px));
+    gap: 5px;
   }
 
   .softkeys-row {
-    width: 142px;
+    width: calc(clamp(36px, 11.5dvh, 48px) * 3 + 10px);
+    gap: 6px;
+  }
+
+  .vkey-soft {
+    height: clamp(28px, 8dvh, 36px);
+    font-size: 0.74rem;
+  }
+
+  .vkey {
+    font-size: 0.84rem;
+    border-radius: 9px;
   }
 }
 
