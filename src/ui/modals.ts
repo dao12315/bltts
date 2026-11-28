@@ -196,9 +196,9 @@ export function renderModGuideModal(container: HTMLElement): { open: () => void;
           </table>
         </div>
         <div class="guide-section" style="margin-bottom:0;">
-          <h3>3. Lưu ý cảm ứng</h3>
+          <h3>3. Chơi bằng cảm ứng trực tiếp trên màn hình</h3>
           <p style="margin:0;color:var(--text-muted);font-size:0.82rem;">
-            Game gốc chỉ xử lý phím cứng (không có <code>pointerPressed</code>). Chế độ <b>Touch-to-Key</b> (bật mặc định) cho phép vuốt trực tiếp trên màn hình để di chuyển 4 hướng và chạm để bấm OK.
+            Game gốc chỉ dùng phím cứng nên chế độ <b>Touch-to-Key</b> được bật sẵn: <b>Vuốt</b> trực tiếp trên màn hình game để di chuyển 4 hướng, <b>chạm góc dưới trái</b> để bấm <b>L</b>, <b>chạm góc dưới phải</b> để bấm <b>R (Menu/Thoát)</b>, <b>chạm giữa</b> để bấm <b>OK</b>.
           </p>
         </div>
       </div>

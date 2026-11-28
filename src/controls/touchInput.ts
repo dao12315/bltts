@@ -82,23 +82,27 @@ export interface CanvasTouchOptions {
 
 /**
  * Handles both:
- * 1) Touch-to-Key mode (recommended for bolac109.jar since it has no pointerPressed):
- *    drag >= threshold -> continuous 4-way D-Pad direction; quick tap -> OK/Fire.
- * 2) Direct J2ME Pointer mode: accurately maps CSS coordinates into J2ME Canvas space.
+ * 1) Touch-to-Key mode (smart mobile touch on game screen for hard-key games like bolac109.jar):
+ *    - Drag/swipe anywhere -> responsive floating-joystick 4-way D-Pad with dynamic anchor.
+ *    - Tap bottom-left softkey zone -> Left Soft Key (L / OK tick).
+ *    - Tap bottom-right softkey zone -> Right Soft Key (R / Menu / Back).
+ *    - Tap elsewhere -> Center OK / Fire.
+ * 2) Direct J2ME Pointer mode: maps CSS coordinates into J2ME Canvas space.
  */
 export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
   const { canvas, runtime, isTouchToKeyEnabled, onGestureFeedback } = options;
 
   interface TouchTrack {
-    startX: number;
-    startY: number;
+    anchorX: number;
+    anchorY: number;
     moved: boolean;
     dirAction: J2meAction | null;
     mode: 'touch-to-key' | 'pointer';
   }
 
   const tracks = new Map<number, TouchTrack>();
-  const SWIPE_THRESHOLD = 18;
+  const SWIPE_THRESHOLD = 16;
+  const MAX_ANCHOR_RADIUS = 34;
 
   const mapToJ2meCoords = (clientX: number, clientY: number): { x: number; y: number } => {
     const rect = canvas.getBoundingClientRect();
@@ -107,6 +111,21 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
     const x = Math.max(0, Math.min(canvas.width - 1, Math.floor((clientX - rect.left) * scaleX)));
     const y = Math.max(0, Math.min(canvas.height - 1, Math.floor((clientY - rect.top) * scaleY)));
     return { x, y };
+  };
+
+  const resolveTapAction = (clientX: number, clientY: number): { action: J2meAction; label: string } => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      const rx = (clientX - rect.left) / rect.width;
+      const ry = (clientY - rect.top) / rect.height;
+      if (ry >= 0.82 && rx <= 0.28) {
+        return { action: 'SOFT_LEFT', label: 'L (Chọn)' };
+      }
+      if (ry >= 0.82 && rx >= 0.72) {
+        return { action: 'SOFT_RIGHT', label: 'R (Menu)' };
+      }
+    }
+    return { action: 'FIRE', label: 'OK / Chọn' };
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -120,16 +139,16 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
 
     if (isTouchToKeyEnabled()) {
       tracks.set(e.pointerId, {
-        startX: e.clientX,
-        startY: e.clientY,
+        anchorX: e.clientX,
+        anchorY: e.clientY,
         moved: false,
         dirAction: null,
         mode: 'touch-to-key',
       });
     } else {
       tracks.set(e.pointerId, {
-        startX: e.clientX,
-        startY: e.clientY,
+        anchorX: e.clientX,
+        anchorY: e.clientY,
         moved: false,
         dirAction: null,
         mode: 'pointer',
@@ -151,8 +170,8 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
       return;
     }
 
-    const dx = e.clientX - track.startX;
-    const dy = e.clientY - track.startY;
+    const dx = e.clientX - track.anchorX;
+    const dy = e.clientY - track.anchorY;
     const dist = Math.hypot(dx, dy);
 
     if (dist < SWIPE_THRESHOLD) {
@@ -165,6 +184,13 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
     }
 
     track.moved = true;
+    // Dynamic floating joystick anchor so reversing direction is instant
+    if (dist > MAX_ANCHOR_RADIUS) {
+      const ratio = (dist - MAX_ANCHOR_RADIUS) / dist;
+      track.anchorX += dx * ratio;
+      track.anchorY += dy * ratio;
+    }
+
     const nextDir: J2meAction =
       Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP';
 
@@ -201,11 +227,11 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
       runtime.releaseAction(track.dirAction, `swipe:${e.pointerId}`);
       onGestureFeedback?.(null);
     } else if (!track.moved && e.type === 'pointerup') {
-      // Quick tap triggers OK / Fire
-      onGestureFeedback?.('OK / Chọn');
-      runtime.pressAction('FIRE', `tap:${e.pointerId}`);
+      const { action, label } = resolveTapAction(e.clientX, e.clientY);
+      onGestureFeedback?.(label);
+      runtime.pressAction(action, `tap:${e.pointerId}`);
       setTimeout(() => {
-        runtime.releaseAction('FIRE', `tap:${e.pointerId}`);
+        runtime.releaseAction(action, `tap:${e.pointerId}`);
         onGestureFeedback?.(null);
       }, 90);
     } else {
