@@ -19,7 +19,7 @@ export type J2meAction =
   | 'NUM_8'
   | 'NUM_9';
 
-export type ScreenRatioMode = '240x320' | '320x240';
+export type ScreenRatioMode = 'auto' | '240x320' | '320x240';
 
 export type KeyBindings = Record<J2meAction, string[]>;
 

@@ -155,7 +155,6 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
       });
       const pt = mapToJ2meCoords(e.clientX, e.clientY);
       runtime.queuePointer('pointerpressed', pt.x, pt.y);
-      onGestureFeedback?.(`Pointer (${pt.x}, ${pt.y})`);
     }
   };
 

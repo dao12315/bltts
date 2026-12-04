@@ -178,25 +178,42 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 6px;
   overflow: hidden;
   position: relative;
 }
 
 .handheld-shell {
   display: grid;
-  grid-template-columns: 210px minmax(260px, 1fr) 210px;
+  grid-template-columns: 204px minmax(260px, 1fr) 204px;
   grid-template-areas: 'left screen right';
   align-items: center;
-  gap: 16px;
-  width: min(1020px, 100%);
-  height: min(640px, 100%);
-  padding: 16px 20px;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  max-width: 1800px;
+  padding: 10px 14px;
   background: var(--bg-shell);
   border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: 26px;
+  border-radius: 20px;
   box-shadow: var(--shadow-shell);
   position: relative;
+}
+
+@media (min-width: 921px) {
+  .handheld-shell.desktop-no-pads {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'screen';
+    max-width: none;
+    padding: 4px;
+    gap: 0;
+    border-radius: 14px;
+  }
+
+  .handheld-shell.desktop-no-pads > .pad-left,
+  .handheld-shell.desktop-no-pads > .pad-right {
+    display: none;
+  }
 }
 
 /* Screen Bezel */
@@ -207,7 +224,7 @@ body {
   min-width: 0;
   min-height: 0;
   background: #06080d;
-  border-radius: 16px;
+  border-radius: 12px;
   border: 2px solid #262e40;
   box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.85), 0 4px 18px rgba(0, 0, 0, 0.45);
   display: flex;
@@ -215,7 +232,7 @@ body {
   justify-content: center;
   position: relative;
   overflow: hidden;
-  padding: 6px;
+  padding: 2px;
 }
 
 .canvas-holder {
@@ -326,6 +343,82 @@ body {
 .gesture-badge.visible {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* Floating Touch Action Dock (replaces phone keypad buttons on mobile & fullscreen) */
+.touch-action-dock {
+  display: none;
+  position: absolute;
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(6px, env(safe-area-inset-bottom));
+  z-index: 25;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.tad-mid {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+.tad-mid::-webkit-scrollbar {
+  display: none;
+}
+
+.tad-btn {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(14, 19, 28, 0.62);
+  backdrop-filter: blur(6px);
+  color: #f4f7ff;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  user-select: none;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+
+.tad-btn.active,
+.tad-btn:active {
+  transform: scale(0.94);
+  background: rgba(76, 141, 255, 0.72);
+  border-color: rgba(140, 190, 255, 0.9);
+}
+
+.tad-primary {
+  background: rgba(34, 120, 74, 0.72);
+  border-color: rgba(110, 230, 160, 0.45);
+}
+
+.tad-menu {
+  background: rgba(120, 52, 34, 0.72);
+  border-color: rgba(255, 160, 120, 0.45);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .touch-action-dock,
+  .handheld-shell.direct-touch-ui .touch-action-dock {
+    display: flex;
+  }
+}
+
+@media (max-width: 920px) {
+  .handheld-shell.direct-touch-ui .touch-action-dock {
+    display: flex;
+  }
 }
 
 /* Controller Clusters */
@@ -526,8 +619,12 @@ body {
   }
 
   .screen-bezel {
-    padding: 4px;
+    padding: 3px;
     border-radius: 12px;
+    height: auto;
+    aspect-ratio: var(--game-aspect, 16 / 9);
+    max-height: 100%;
+    align-self: center;
   }
 
   .pad-cluster {
@@ -589,95 +686,113 @@ body {
   }
 }
 
-/* Mobile / Compact Landscape: ultra-slim 1-row topbar + 3-column ergonomic handheld */
+/* Mobile / Compact Landscape: true full-screen canvas, NO side edge buttons */
 @media (orientation: landscape) and (max-height: 560px), (max-width: 960px) and (orientation: landscape) {
   .desktop-only,
-  .desktop-only-grid {
+  .desktop-only-grid,
+  .brand,
+  #btn-toggle-numpad,
+  .pad-left,
+  .pad-right {
     display: none !important;
   }
 
   .topbar {
-    padding: 3px 10px;
-  }
-
-  .brand-icon {
-    width: 22px;
-    height: 22px;
-  }
-
-  .brand-title {
-    font-size: 0.8rem;
-  }
-
-  .status-line {
-    display: none;
+    position: fixed;
+    top: max(6px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    left: auto;
+    width: auto;
+    padding: 4px 6px;
+    border-radius: 999px;
+    background: rgba(12, 16, 24, 0.52);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    z-index: 30;
   }
 
   .tb-btn {
-    padding: 4px 8px;
-    font-size: 0.74rem;
+    padding: 5px 9px;
+    font-size: 0.78rem;
   }
 
   .stage-wrapper {
-    padding: 4px 6px;
+    padding: 0;
+    height: 100dvh;
+    width: 100vw;
   }
 
   .handheld-shell {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    grid-template-areas: 'left screen right';
+    grid-template-areas: 'screen';
     width: 100%;
     height: 100%;
-    padding: 6px 10px;
-    gap: 10px;
-    border-radius: 16px;
+    padding: 0;
+    gap: 0;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    background: #000;
   }
 
-  .pad-cluster {
-    gap: 6px;
+  .screen-bezel {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    max-height: none;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: #000;
   }
 
-  .softkeys-row {
-    grid-template-columns: 1fr 1fr;
-    width: calc(clamp(38px, 12dvh, 50px) * 3 + 10px);
-    gap: 5px;
+  .canvas-holder {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
   }
+}
 
-  .dpad-grid {
-    grid-template-columns: repeat(3, clamp(38px, 12dvh, 50px));
-    grid-template-rows: repeat(3, clamp(35px, 11dvh, 46px));
-    gap: 5px;
-  }
+/* Explicit Fullscreen mode on any device */
+:fullscreen .brand,
+:fullscreen #btn-toggle-numpad,
+:fullscreen #btn-toggle-pads,
+:fullscreen .pad-left,
+:fullscreen .pad-right {
+  display: none !important;
+}
 
-  .numpad-grid {
-    grid-template-columns: repeat(3, clamp(36px, 11dvh, 46px));
-    grid-template-rows: repeat(4, clamp(32px, 9.5dvh, 40px));
-    gap: 5px;
-  }
+:fullscreen .topbar {
+  position: fixed;
+  top: 8px;
+  right: 10px;
+  left: auto;
+  width: auto;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(12, 16, 24, 0.52);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  z-index: 30;
+}
 
-  .compact-top-row {
-    display: flex;
-  }
-
-  .compact-top-row .vkey-soft,
-  .compact-sub-row {
-    width: clamp(92px, 28dvh, 116px);
-  }
-
-  .vkey-ok-big {
-    width: clamp(68px, 22dvh, 88px);
-    height: clamp(68px, 22dvh, 88px);
-    font-size: 1.05rem;
-  }
-
-  .vkey-soft {
-    height: clamp(28px, 8.5dvh, 34px);
-    font-size: 0.74rem;
-  }
-
-  .vkey-mini {
-    height: clamp(28px, 8.5dvh, 34px);
-  }
+:fullscreen .stage-wrapper,
+:fullscreen .handheld-shell,
+:fullscreen .screen-bezel,
+:fullscreen .canvas-holder {
+  padding: 0;
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  aspect-ratio: auto;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: #000;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'screen';
 }
 
 /* Modals & Settings Sheet */

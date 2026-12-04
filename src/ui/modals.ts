@@ -222,13 +222,13 @@ export function renderModGuideModal(container: HTMLElement): { open: () => void;
 }
 
 export interface SettingsModalOptions {
-  getRatio: () => '240x320' | '320x240';
+  getRatio: () => 'auto' | '240x320' | '320x240';
   getTouchToKey: () => boolean;
   getOpacity: () => number;
   getMuted: () => boolean;
   getProfiles: () => LocalProfileSummary[];
   getActiveProfileId: () => string;
-  onRatioChange: (ratio: '240x320' | '320x240') => void;
+  onRatioChange: (ratio: 'auto' | '240x320' | '320x240') => void;
   onFullscreen: () => void;
   onToggleTouchToKey: () => void;
   onToggleMute: () => void;
@@ -328,10 +328,12 @@ export function createSettingsModal(
           <div class="setting-block">
             <div class="setting-label">Tỷ lệ & Màn hình</div>
             <div class="setting-row-btns">
-              <button type="button" class="tb-btn pill ${ratio === '240x320' ? 'active' : ''}" data-set-ratio="240x320">240×320 (Chuẩn)</button>
-              <button type="button" class="tb-btn pill ${ratio === '320x240' ? 'active' : ''}" data-set-ratio="320x240">320×240 (Ngang)</button>
+              <button type="button" class="tb-btn pill ${ratio === 'auto' ? 'active' : ''}" data-set-ratio="auto">Tự động (Ngang theo màn)</button>
+              <button type="button" class="tb-btn pill ${ratio === '240x320' ? 'active' : ''}" data-set-ratio="240x320">240×320 (Dọc gốc)</button>
+              <button type="button" class="tb-btn pill ${ratio === '320x240' ? 'active' : ''}" data-set-ratio="320x240">320×240 (Ngang gốc)</button>
               <button type="button" class="tb-btn pill" data-set-fullscreen>⛶ Toàn màn hình</button>
             </div>
+            <div class="profile-note">Chế độ Tự động hiển thị màn hình ngang đúng tỉ lệ hiện tại và mở rộng tầm nhìn bản đồ theo độ phân giải.</div>
           </div>
 
           <div class="setting-block">
@@ -448,7 +450,7 @@ export function createSettingsModal(
     }
     const ratioBtn = target.closest<HTMLElement>('[data-set-ratio]');
     if (ratioBtn) {
-      opts.onRatioChange(ratioBtn.dataset.setRatio as '240x320' | '320x240');
+      opts.onRatioChange(ratioBtn.dataset.setRatio as 'auto' | '240x320' | '320x240');
       return;
     }
     if (target.closest('[data-set-fullscreen]')) {

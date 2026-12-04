@@ -6,6 +6,42 @@
 public class f {
     /** Loading flag: while true, the game does not update per-player unit/building counters. */
     boolean s;
+    int i;
+    int mb_v;
+    int mb_M;
+    int mb_N;
+    int aD;
+    int S;
+    int T;
+    int ad;
+    int ae;
+    short a;
+    short b;
+    short c;
+    short d;
+    int A;
+    int bb;
+    int mb_ax;
+    int mb_I;
+    int mb_J;
+    int mb_K;
+    int mb_L;
+    int mb_y;
+    int mb_z;
+    int mb_A;
+    int mb_B;
+    int mb_O;
+    int mb_P;
+    int mb_Q;
+
+    public int getWidth() { return 240; }
+    public int getHeight() { return 320; }
+    public int modGet(int id) { return 0; }
+    protected void keyPressed(int keyCode) {}
+    protected void keyReleased(int keyCode) {}
+    public void origPaint(javax.microedition.lcdui.Graphics g) {}
+    public void repaint() {}
+    public void serviceRepaints() {}
 
     public short[][] modRes() {
         return null;
@@ -20,4 +56,13 @@ public class f {
     public int modAnimalSpawn(int kind, int x, int y, int p) {
         return -1;
     }
+
+    /** Screen/layout helpers injected by PatchScreen into f.class. */
+    public javax.microedition.lcdui.Graphics modBufGfx(int idx) { return null; }
+    public int modSlotH(int idx) { return 0; }
+    public int modSlotSrcY(int idx) { return 0; }
+    public boolean modCheckC() { return false; }
+    public void modDrawFrame(javax.microedition.lcdui.Graphics g, int id, int x, int y) {}
+    public void modDrawSprite(int id, int x, int y) {}
+    public void modDrawAnim(int id, int x, int y, int frame) {}
 }

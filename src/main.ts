@@ -14,7 +14,7 @@ import {
 } from './cloud/cloudSave';
 import { buildCodeLookup, loadKeyBindings } from './controls/keymap';
 import { attachCanvasTouch, attachVirtualKeypad } from './controls/touchInput';
-import { J2meRuntime } from './emulator/j2meRuntime';
+import { J2meRuntime, resolveScreenSize } from './emulator/j2meRuntime';
 import {
   createProfileAndSwitch,
   ensureDefaultProfile,
@@ -25,15 +25,17 @@ import { exportSaveBundle, queuePendingImport } from './emulator/saveManager';
 import type { J2meAction, KeyBindings, LocalProfileSummary, SaveFileBundle, ScreenRatioMode } from './types';
 import { createKeymapModal, createSettingsModal, renderModGuideModal } from './ui/modals';
 
-const RATIO_STORAGE_KEY = 'bolac.screenRatio.v1';
+const RATIO_STORAGE_KEY = 'bolac.screenRatio.v2';
 const MUTE_STORAGE_KEY = 'bolac.muted.v1';
 const OPACITY_STORAGE_KEY = 'bolac.padOpacity.v1';
-const TOUCH_KEY_STORAGE_KEY = 'bolac.touchToKey.v1';
+const TOUCH_KEY_STORAGE_KEY = 'bolac.touchToKey.v2';
 const NUMPAD_STORAGE_KEY = 'bolac.showNumpad.v1';
+const DESKTOP_PADS_STORAGE_KEY = 'bolac.desktopPads.v1';
 
 function loadScreenRatio(): ScreenRatioMode {
   const val = localStorage.getItem(RATIO_STORAGE_KEY);
-  return val === '320x240' ? '320x240' : '240x320';
+  if (val === '240x320' || val === '320x240' || val === 'auto') return val;
+  return 'auto';
 }
 
 function loadBool(key: string, fallback: boolean): boolean {
@@ -51,8 +53,9 @@ function loadOpacity(): number {
 const appRoot = document.getElementById('app')!;
 let screenRatio: ScreenRatioMode = loadScreenRatio();
 let muted = loadBool(MUTE_STORAGE_KEY, false);
-let touchToKey = loadBool(TOUCH_KEY_STORAGE_KEY, true);
+let touchToKey = loadBool(TOUCH_KEY_STORAGE_KEY, false);
 let showNumpad = loadBool(NUMPAD_STORAGE_KEY, false);
+let showDesktopPads = loadBool(DESKTOP_PADS_STORAGE_KEY, false);
 let padOpacity = loadOpacity();
 let keyBindings: KeyBindings = loadKeyBindings();
 let codeLookup = buildCodeLookup(keyBindings);
@@ -75,6 +78,8 @@ appRoot.innerHTML = `
       <button type="button" class="tb-btn pill ${muted ? 'active' : ''}" id="btn-mute" aria-label="Âm thanh">
         ${muted ? '🔇' : '🔊'}
       </button>
+      <button type="button" class="tb-btn pill" id="btn-fullscreen" title="Toàn màn hình xoay ngang">⛶</button>
+      <button type="button" class="tb-btn pill desktop-only ${showDesktopPads ? 'active' : ''}" id="btn-toggle-pads" title="Hiện/ẩn tay cầm ảo hai bên">🕹️</button>
       <button type="button" class="tb-btn pill ${showNumpad ? 'active' : ''}" id="btn-toggle-numpad" title="Hiện/ẩn bàn phím số 0-9">
         123
       </button>
@@ -86,7 +91,7 @@ appRoot.innerHTML = `
   </header>
 
   <main class="stage-wrapper" id="stage-wrapper">
-    <section class="handheld-shell ${showNumpad ? '' : 'compact-right'}" id="handheld-shell">
+    <section class="handheld-shell ${showNumpad ? '' : 'compact-right'} ${showDesktopPads ? '' : 'desktop-no-pads'} ${touchToKey ? '' : 'direct-touch-ui'}" id="handheld-shell">
       <div class="pad-cluster pad-left" id="pad-left">
         <div class="softkeys-row">
           <button type="button" class="vkey vkey-soft" data-action="SOFT_LEFT">L <small>Trái</small></button>
@@ -108,6 +113,19 @@ appRoot.innerHTML = `
       <div class="screen-bezel" id="screen-bezel">
         <div class="canvas-holder" id="canvas-holder">
           <canvas id="j2me-display" width="240" height="320" tabindex="0"></canvas>
+        </div>
+        <div class="touch-action-dock" id="touch-action-dock">
+          <button type="button" class="tad-btn tad-primary" data-action="SOFT_LEFT">🏠 Xây / Chọn</button>
+          <div class="tad-mid">
+            <button type="button" class="tad-btn" data-action="FIRE">✓ OK</button>
+            <button type="button" class="tad-btn" data-action="NUM_1">⚔️ Tập hợp</button>
+            <button type="button" class="tad-btn" data-action="NUM_3">🛡️ Nhóm</button>
+            <button type="button" class="tad-btn" data-action="NUM_7">📍 Hẹn</button>
+            <button type="button" class="tad-btn" data-action="NUM_9">🏕️ Nhà</button>
+            <button type="button" class="tad-btn" data-action="STAR">⭐ Chọn*</button>
+            <button type="button" class="tad-btn" data-action="NUM_0">✕ Hủy</button>
+          </div>
+          <button type="button" class="tad-btn tad-menu" data-action="SOFT_RIGHT">☰ Menu</button>
         </div>
         <div id="gesture-badge" class="gesture-badge"></div>
         <div id="loading-overlay" class="loading-overlay">
@@ -178,6 +196,7 @@ const gameIconEl = document.getElementById('game-icon') as HTMLImageElement;
 const gestureBadge = document.getElementById('gesture-badge') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
 const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
+const padsBtn = document.getElementById('btn-toggle-pads') as HTMLButtonElement | null;
 const numpadBtn = document.getElementById('btn-toggle-numpad') as HTMLButtonElement;
 const importInput = document.getElementById('import-file-input') as HTMLInputElement;
 
@@ -190,21 +209,26 @@ function showToast(msg: string): void {
 }
 
 /**
- * Scales the J2ME canvas inside its bezel while preserving aspect ratio
- * and crisp pixelated rendering across Desktop and Mobile.
+ * Scales the J2ME canvas inside its bezel to fill the current screen area
+ * while preserving aspect ratio and crisp pixelated rendering.
  */
 function fitCanvasToBezel(): void {
   const cw = canvas.width || 240;
   const ch = canvas.height || 320;
+  document.documentElement.style.setProperty('--game-aspect', `${cw} / ${ch}`);
   const availW = canvasHolder.clientWidth;
   const availH = canvasHolder.clientHeight;
   if (availW <= 0 || availH <= 0) return;
 
-  const rawScale = Math.min(availW / cw, availH / ch);
-  const scale = rawScale >= 2 && window.innerWidth > 920 ? Math.floor(rawScale) : rawScale;
+  const scale = Math.min(availW / cw, availH / ch);
   canvas.style.width = `${Math.max(1, Math.floor(cw * scale))}px`;
   canvas.style.height = `${Math.max(1, Math.floor(ch * scale))}px`;
 }
+
+const initialCanvasSize = resolveScreenSize(screenRatio, canvasHolder.clientWidth, canvasHolder.clientHeight);
+canvas.width = initialCanvasSize.width;
+canvas.height = initialCanvasSize.height;
+fitCanvasToBezel();
 
 const resizeObserver = new ResizeObserver(() => fitCanvasToBezel());
 resizeObserver.observe(canvasHolder);
@@ -229,6 +253,10 @@ const runtime = new J2meRuntime({
   canvas,
   screenRatio,
   muted,
+  getViewportSize: () => ({
+    width: canvasHolder.clientWidth,
+    height: canvasHolder.clientHeight,
+  }),
   onStatus: (st) => {
     statusDot.className = `status-dot ${st.phase === 'running' ? 'running' : st.phase === 'error' ? 'error' : ''}`;
     const rmsNote = st.rmsFiles && st.rmsFiles.length > 0 ? ` • IDB(${st.rmsFiles.length})` : '';
@@ -561,16 +589,42 @@ muteBtn.addEventListener('click', () => {
   settingsModal.refresh();
 });
 
+padsBtn?.addEventListener('click', () => {
+  showDesktopPads = !showDesktopPads;
+  localStorage.setItem(DESKTOP_PADS_STORAGE_KEY, String(showDesktopPads));
+  padsBtn.classList.toggle('active', showDesktopPads);
+  handheldShell.classList.toggle('desktop-no-pads', !showDesktopPads);
+  setTimeout(fitCanvasToBezel, 40);
+});
+
 numpadBtn.addEventListener('click', () => {
   showNumpad = !showNumpad;
   localStorage.setItem(NUMPAD_STORAGE_KEY, String(showNumpad));
   numpadBtn.classList.toggle('active', showNumpad);
   handheldShell.classList.toggle('compact-right', !showNumpad);
+  if (showNumpad && !showDesktopPads && window.innerWidth > 920) {
+    showDesktopPads = true;
+    localStorage.setItem(DESKTOP_PADS_STORAGE_KEY, 'true');
+    padsBtn?.classList.add('active');
+    handheldShell.classList.remove('desktop-no-pads');
+  }
   setTimeout(fitCanvasToBezel, 40);
 });
 
 document.getElementById('btn-settings')!.addEventListener('click', () => settingsModal.open());
 document.getElementById('btn-mod-quick')?.addEventListener('click', () => guideModal.open());
+document.getElementById('btn-fullscreen')?.addEventListener('click', async () => {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      await (screen.orientation as { lock?: (o: string) => Promise<void> })?.lock?.('landscape')?.catch(() => {});
+    } else {
+      await document.exitFullscreen();
+    }
+  } catch {
+    showToast('Trình duyệt không hỗ trợ khóa toàn màn hình.');
+  }
+});
 
 importInput.addEventListener('change', async () => {
   const file = importInput.files?.[0];

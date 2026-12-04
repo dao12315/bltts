@@ -1,12 +1,61 @@
 import { ACTION_META_MAP } from '../controls/keymap';
 import { EventQueue, KeyRepeatManager } from '../controls/keyRepeat';
 import type { EmulatorStatus, J2meAction, ScreenRatioMode } from '../types';
+
+export function resolveScreenSize(
+  mode: ScreenRatioMode,
+  containerW?: number,
+  containerH?: number
+): { width: number; height: number } {
+  if (mode === '240x320') return { width: 240, height: 320 };
+  if (mode === '320x240') return { width: 320, height: 240 };
+
+  const winW = Math.max(240, window.innerWidth || 1280);
+  const winH = Math.max(240, window.innerHeight || 720);
+  const isPortraitWin = winH > winW;
+
+  let targetW: number;
+  let targetH: number;
+  if (!isPortraitWin && containerW && containerH && containerW >= 240 && containerH >= 200) {
+    targetW = containerW;
+    targetH = containerH;
+  } else {
+    // Portrait shell uses modern phone landscape proportions for the top game screen
+    const scrW = window.screen?.width || winW;
+    const scrH = window.screen?.height || winH;
+    const scrLong = Math.max(scrW, scrH, winW, winH);
+    const scrShort = Math.max(240, Math.min(scrW, scrH));
+    const devRatio = Math.max(16 / 9, Math.min(2.16, scrLong / scrShort));
+    targetH = Math.min(winW, winH);
+    targetW = Math.round(targetH * devRatio);
+  }
+
+  const longSide = Math.max(targetW, targetH);
+  const shortSide = Math.min(targetW, targetH);
+  // Enforce landscape (width > height) matching modern phone & widescreen aspect ratios
+  const aspect = Math.max(1.55, Math.min(2.25, longSide / shortSide));
+
+  // Higher display/viewport resolution -> larger logical canvas -> wider visible map FOV
+  const dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
+  const effShort = shortSide * (dpr > 1 ? 1 + (dpr - 1) * 0.32 : 1);
+  const rawH = Math.round(320 + Math.max(0, effShort - 360) * 0.18);
+  const maxLogicalH = aspect > 2.0 ? 440 : 528;
+  let height = Math.max(320, Math.min(maxLogicalH, Math.round(rawH / 2) * 2));
+  let width = Math.round((height * aspect) / 2) * 2;
+  const maxLogicalW = 1056;
+  if (width > maxLogicalW) {
+    width = maxLogicalW;
+    height = Math.max(320, Math.round(width / aspect / 2) * 2);
+  }
+  return { width, height };
+}
 import { base64ToUint8, consumePendingImport, listAndReadRmsRecords } from './saveManager';
 
 export interface RuntimeOptions {
   canvas: HTMLCanvasElement;
   screenRatio: ScreenRatioMode;
   muted: boolean;
+  getViewportSize?: () => { width: number; height: number };
   onStatus: (status: EmulatorStatus) => void;
   onCanvasSize: (width: number, height: number) => void;
   onTitle?: (title: string) => void;
@@ -297,10 +346,15 @@ export class J2meRuntime {
 
       const FreeJ2ME = await lib.org.recompile.freej2me.FreeJ2ME;
 
-      // Fast path: if no pending import and using default 240x320 ratio, let Java handle init in 1 single call!
+      const vp = this.options.getViewportSize?.();
+      const resolved = resolveScreenSize(this.options.screenRatio, vp?.width, vp?.height);
+      const widthStr = String(resolved.width);
+      const heightStr = String(resolved.height);
+
+      // Fast path: if no pending import and resolved size is default 240x320, let Java handle init in 1 single call!
       let launchArgs: string[];
 
-      if (!pending && this.options.screenRatio === '240x320' && !existingAppId) {
+      if (!pending && widthStr === '240' && heightStr === '320' && !existingAppId) {
         launchArgs = ['jar', `${cheerpjWebRoot}/bolac109.jar`];
       } else {
         const launcherUtil = await lib.pl.zb3.freej2me.launcher.LauncherUtil;
@@ -360,8 +414,7 @@ export class J2meRuntime {
           await refreshInstalledJar(lib, appId, `${cleanBase}/bolac109.jar`);
         }
 
-        // Only override width/height config if custom ratio or switching back after 320x240
-        const [widthStr, heightStr] = this.options.screenRatio.split('x');
+        // Apply resolved width/height config (auto-scales FOV on high-res screens)
         const currentConf = await readConfigWidthHeight(appId);
         if (!currentConf || currentConf.width !== widthStr || currentConf.height !== heightStr) {
           const HashMap = await lib.java.util.HashMap;
