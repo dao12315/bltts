@@ -299,12 +299,13 @@ const CanvasGraphics = ({
     //document.body.appendChild(canvas);
 
 
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { desynchronized: true });
 
     // we measure with this baseline
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = "left";
     ctx.imageSmoothingEnabled = false;
+    ctx._dirtyTransform = false;
 
     ctx.save();
     return ctx;
@@ -315,11 +316,13 @@ const CanvasGraphics = ({
       targetCtx.restore();
       targetCtx.save();
       targetCtx._hasClip = false;
+      targetCtx._dirtyTransform = false;
       targetCtx._fontStr = '';
       targetCtx._dotted = false;
       targetCtx._colorKey = NaN;
-    } else {
+    } else if (targetCtx._dirtyTransform) {
       targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+      targetCtx._dirtyTransform = false;
     }
 
     if (targetCtx._fontStr !== fontStr) {
@@ -343,6 +346,7 @@ const CanvasGraphics = ({
 
     if (translateX !== 0 || translateY !== 0) {
       targetCtx.translate(translateX, translateY);
+      targetCtx._dirtyTransform = true;
     }
   },
 
@@ -366,7 +370,10 @@ const CanvasGraphics = ({
   },
 
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_applyTranslate(lib, ctx, x, y) {
-    ctx.translate(x, y);
+    if (x !== 0 || y !== 0) {
+      ctx.translate(x, y);
+      ctx._dirtyTransform = true;
+    }
   },
 
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_putRGBAData(lib, ctx, rgbaData, x, y, width, height) {
@@ -468,10 +475,14 @@ const CanvasGraphics = ({
 
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2(lib, ctx, source, sx, sy, dx, dy, width, height, flipY, withAlpha) {
     if (!withAlpha) {
-      const prevFill = ctx.fillStyle;
-      ctx.fillStyle = '#000';
-      ctx.fillRect(dx, dy, width, height);
-      ctx.fillStyle = prevFill;
+      if (ctx._colorKey !== -16777216) {
+        const prevFill = ctx.fillStyle;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(dx, dy, width, height);
+        ctx.fillStyle = prevFill;
+      } else {
+        ctx.fillRect(dx, dy, width, height);
+      }
     }
     if (!flipY) {
       ctx.drawImage(source, sx, sy, width, height, dx, dy, width, height);

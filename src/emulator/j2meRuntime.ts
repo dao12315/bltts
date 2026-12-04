@@ -1,11 +1,12 @@
 import { ACTION_META_MAP } from '../controls/keymap';
 import { EventQueue, KeyRepeatManager } from '../controls/keyRepeat';
-import type { EmulatorStatus, J2meAction, ScreenRatioMode } from '../types';
+import type { EmulatorStatus, J2meAction, QualityMode, ScreenRatioMode } from '../types';
 
 export function resolveScreenSize(
   mode: ScreenRatioMode,
   containerW?: number,
-  containerH?: number
+  containerH?: number,
+  qualityMode: QualityMode = 'smooth'
 ): { width: number; height: number } {
   if (mode === '240x320') return { width: 240, height: 320 };
   if (mode === '320x240') return { width: 320, height: 240 };
@@ -35,6 +36,19 @@ export function resolveScreenSize(
   // Enforce landscape (width > height) matching modern phone & widescreen aspect ratios
   const aspect = Math.max(1.55, Math.min(2.25, longSide / shortSide));
 
+  if (qualityMode === 'smooth') {
+    const isCoarse = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
+    const maxLogicalH = isCoarse || isPortraitWin ? 320 : 352;
+    const maxLogicalW = isCoarse || isPortraitWin ? 608 : 672;
+    let height = isCoarse || isPortraitWin ? 320 : Math.min(maxLogicalH, Math.max(320, Math.round((320 + Math.max(0, shortSide - 540) * 0.1) / 2) * 2));
+    let width = Math.round((height * aspect) / 2) * 2;
+    if (width > maxLogicalW) {
+      width = maxLogicalW;
+      height = Math.max(320, Math.round(width / aspect / 2) * 2);
+    }
+    return { width, height };
+  }
+
   // Higher display/viewport resolution -> larger logical canvas -> wider visible map FOV
   const dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
   const effShort = shortSide * (dpr > 1 ? 1 + (dpr - 1) * 0.25 : 1);
@@ -54,6 +68,7 @@ import { base64ToUint8, consumePendingImport, listAndReadRmsRecords } from './sa
 export interface RuntimeOptions {
   canvas: HTMLCanvasElement;
   screenRatio: ScreenRatioMode;
+  qualityMode: QualityMode;
   muted: boolean;
   getViewportSize?: () => { width: number; height: number };
   onStatus: (status: EmulatorStatus) => void;
@@ -347,7 +362,7 @@ export class J2meRuntime {
       const FreeJ2ME = await lib.org.recompile.freej2me.FreeJ2ME;
 
       const vp = this.options.getViewportSize?.();
-      const resolved = resolveScreenSize(this.options.screenRatio, vp?.width, vp?.height);
+      const resolved = resolveScreenSize(this.options.screenRatio, vp?.width, vp?.height, this.options.qualityMode);
       const widthStr = String(resolved.width);
       const heightStr = String(resolved.height);
 

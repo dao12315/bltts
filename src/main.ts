@@ -22,10 +22,12 @@ import {
   switchToProfile,
 } from './emulator/profileManager';
 import { exportSaveBundle, queuePendingImport } from './emulator/saveManager';
-import type { J2meAction, KeyBindings, LocalProfileSummary, SaveFileBundle, ScreenRatioMode } from './types';
+import type { J2meAction, KeyBindings, LocalProfileSummary, QualityMode, SaveFileBundle, ScreenRatioMode } from './types';
 import { createKeymapModal, createSettingsModal, renderModGuideModal } from './ui/modals';
 
 const RATIO_STORAGE_KEY = 'bolac.screenRatio.v2';
+const QUALITY_STORAGE_KEY = 'bolac.quality.v1';
+const SPEED_STORAGE_KEY = 'bolac.speedPct.v1';
 const MUTE_STORAGE_KEY = 'bolac.muted.v1';
 const OPACITY_STORAGE_KEY = 'bolac.padOpacity.v1';
 const TOUCH_KEY_STORAGE_KEY = 'bolac.touchToKey.v2';
@@ -36,6 +38,21 @@ function loadScreenRatio(): ScreenRatioMode {
   const val = localStorage.getItem(RATIO_STORAGE_KEY);
   if (val === '240x320' || val === '320x240' || val === 'auto') return val;
   return 'auto';
+}
+
+function loadQualityMode(): QualityMode {
+  const val = localStorage.getItem(QUALITY_STORAGE_KEY);
+  return val === 'hd' ? 'hd' : 'smooth';
+}
+
+function loadSpeedPercent(): 100 | 150 | 200 {
+  const val = Number(localStorage.getItem(SPEED_STORAGE_KEY));
+  if (val === 150 || val === 200) return val;
+  return 100;
+}
+
+function speedLabel(pct: 100 | 150 | 200): string {
+  return pct === 150 ? '⚡ 1.5×' : pct === 200 ? '⚡ 2×' : '⚡ 1×';
 }
 
 function loadBool(key: string, fallback: boolean): boolean {
@@ -52,6 +69,8 @@ function loadOpacity(): number {
 
 const appRoot = document.getElementById('app')!;
 let screenRatio: ScreenRatioMode = loadScreenRatio();
+let qualityMode: QualityMode = loadQualityMode();
+let speedPercent: 100 | 150 | 200 = loadSpeedPercent();
 let muted = loadBool(MUTE_STORAGE_KEY, false);
 let touchToKey = loadBool(TOUCH_KEY_STORAGE_KEY, false);
 let showNumpad = loadBool(NUMPAD_STORAGE_KEY, false);
@@ -74,6 +93,7 @@ appRoot.innerHTML = `
     </div>
 
     <div class="toolbar-actions">
+      <button type="button" class="tb-btn pill ${speedPercent > 100 ? 'active' : ''}" id="btn-speed" title="Đổi tốc độ game (1× / 1.5× / 2×)">${speedLabel(speedPercent)}</button>
       <button type="button" class="tb-btn pill desktop-only" id="btn-mod-quick" title="Hướng dẫn phím Mod">⚡ Mod</button>
       <button type="button" class="tb-btn pill ${muted ? 'active' : ''}" id="btn-mute" aria-label="Âm thanh">
         ${muted ? '🔇' : '🔊'}
@@ -207,6 +227,7 @@ const boxSelectBtn = document.getElementById('btn-box-select') as HTMLButtonElem
 const touchOptionsBtn = document.getElementById('btn-touch-options') as HTMLButtonElement;
 const touchOptionsDrawer = document.getElementById('touch-options-drawer') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
+const speedBtn = document.getElementById('btn-speed') as HTMLButtonElement;
 const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
 const padsBtn = document.getElementById('btn-toggle-pads') as HTMLButtonElement | null;
 const numpadBtn = document.getElementById('btn-toggle-numpad') as HTMLButtonElement;
@@ -237,7 +258,7 @@ function fitCanvasToBezel(): void {
   canvas.style.height = `${Math.max(1, Math.floor(ch * scale))}px`;
 }
 
-const initialCanvasSize = resolveScreenSize(screenRatio, canvasHolder.clientWidth, canvasHolder.clientHeight);
+const initialCanvasSize = resolveScreenSize(screenRatio, canvasHolder.clientWidth, canvasHolder.clientHeight, qualityMode);
 canvas.width = initialCanvasSize.width;
 canvas.height = initialCanvasSize.height;
 fitCanvasToBezel();
@@ -302,6 +323,7 @@ const bootTimer = setInterval(() => {
 const runtime = new J2meRuntime({
   canvas,
   screenRatio,
+  qualityMode,
   muted,
   getViewportSize: () => ({
     width: canvasHolder.clientWidth,
@@ -319,6 +341,9 @@ const runtime = new J2meRuntime({
       clearInterval(bootTimer);
       loadingOverlay.classList.add('hidden');
       fitCanvasToBezel();
+      if (speedPercent > 100) {
+        runtime.queuePointer('pointerpressed', -102, speedPercent);
+      }
       void checkServerSaveOnStartup();
     } else if (st.phase === 'error') {
       clearInterval(bootTimer);
@@ -497,6 +522,7 @@ document.addEventListener('visibilitychange', () => {
 
 const settingsModal = createSettingsModal(document.getElementById('settings-modal')!, {
   getRatio: () => screenRatio,
+  getQuality: () => qualityMode,
   getTouchToKey: () => touchToKey,
   getOpacity: () => padOpacity,
   getMuted: () => muted,
@@ -506,6 +532,12 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
     if (nextRatio === screenRatio) return;
     localStorage.setItem(RATIO_STORAGE_KEY, nextRatio);
     showToast(`Đang chuyển màn hình sang ${nextRatio}...`);
+    setTimeout(() => location.reload(), 250);
+  },
+  onQualityChange: (nextQuality) => {
+    if (nextQuality === qualityMode) return;
+    localStorage.setItem(QUALITY_STORAGE_KEY, nextQuality);
+    showToast(nextQuality === 'smooth' ? 'Đang chuyển sang chế độ Ưu tiên mượt...' : 'Đang chuyển sang chế độ Góc nhìn rộng (HD)...');
     setTimeout(() => location.reload(), 250);
   },
   onFullscreen: async () => {
@@ -665,6 +697,15 @@ window.addEventListener('blur', () => {
 });
 
 // Topbar quick controls
+speedBtn.addEventListener('click', () => {
+  speedPercent = speedPercent === 100 ? 150 : speedPercent === 150 ? 200 : 100;
+  localStorage.setItem(SPEED_STORAGE_KEY, String(speedPercent));
+  speedBtn.textContent = speedLabel(speedPercent);
+  speedBtn.classList.toggle('active', speedPercent > 100);
+  runtime.queuePointer('pointerpressed', -102, speedPercent);
+  showToast(`Tốc độ game: ${speedPercent === 100 ? '1× (Chuẩn)' : speedPercent === 150 ? '1.5× (Nhanh mượt)' : '2× (Siêu tốc)'}`);
+});
+
 muteBtn.addEventListener('click', () => {
   toggleMute();
   settingsModal.refresh();

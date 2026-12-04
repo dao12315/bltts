@@ -121,20 +121,28 @@ public final class ModTouch {
         return g.modSlotActive(6) ? h - 86 : ((g.modSlotActive(2) || g.modSlotActive(5)) ? h - 48 : (g.modSlotActive(9) ? h - 44 : h - 22));
     }
 
-    private static void updateBoxEndFromPointer(f g, int x, int y) {
+    private static boolean updateBoxEndFromPointer(f g, int x, int y) {
         int ox = (g.a - 11) + g.ad;
         int oy = (g.b - 8) + g.bb - g.mb_ax + g.ae;
         int maxCol = Math.min(Math.max(0, g.mb_O - 1), Math.max(0, (g.c - 1) - g.mb_I));
         int maxRow = Math.min(Math.max(0, g.mb_P - 1), Math.max(0, (g.d - 1) - g.mb_K));
-        boxEndCol = clamp(floorDiv(x - ox, 22), 0, maxCol);
-        boxEndRow = clamp(floorDiv(y - oy, 16), 0, maxRow);
+        int nextCol = clamp(floorDiv(x - ox, 22), 0, maxCol);
+        int nextRow = clamp(floorDiv(y - oy, 16), 0, maxRow);
+        boolean changed = nextCol != boxEndCol || nextRow != boxEndRow;
+        boxEndCol = nextCol;
+        boxEndRow = nextRow;
         g.mb_y = boxStartCol;
         g.mb_A = boxStartRow;
         g.mb_z = boxEndCol;
         g.mb_B = boxEndRow;
+        return changed;
     }
 
     public static void pointerPressed(f g, int x, int y) {
+        if (x == -102) {
+            ModFps.setWebSpeedPercent(y);
+            return;
+        }
         if (x == -100 && y == -100) {
             boxSelectMode = true;
             boxSelecting = false;
@@ -181,8 +189,9 @@ public final class ModTouch {
     public static void pointerDragged(f g, int x, int y) {
         if (boxSelecting && g.modGet(0) == 28 && g.mb_v == 1) {
             dragged = true;
-            updateBoxEndFromPointer(g, x, y);
-            g.repaint();
+            if (updateBoxEndFromPointer(g, x, y)) {
+                g.repaint();
+            }
             return;
         }
 
@@ -194,7 +203,7 @@ public final class ModTouch {
         dragged = true;
 
         if (g.modGet(0) == 28 && g.mb_v == 1) {
-            // Smooth 1.35x responsive 1-finger map camera pan (tile cache updated on game thread)
+            // Smooth 1.35x responsive 1-finger map camera pan (applied safely on game thread in ModFps)
             draggingPan = true;
             int maxI = Math.max(0, g.c - Math.max(1, g.mb_O - 2));
             int maxK = Math.max(0, g.d - Math.max(1, g.mb_P - 1));
@@ -203,13 +212,6 @@ public final class ModTouch {
             targetCamPxX = clamp(downCamPxX + panX, 0, maxI * 22);
             targetCamPxY = clamp(downCamPxY + panY, 0, maxK * 16);
             panDirty = true;
-            int curI = floorDiv(targetCamPxX, 22);
-            int curK = floorDiv(targetCamPxY, 16);
-            if (curI == g.mb_I && curK == g.mb_K) {
-                g.ad = -(targetCamPxX - curI * 22);
-                g.ae = -(targetCamPxY - curK * 16);
-                g.repaint();
-            }
             return;
         }
 

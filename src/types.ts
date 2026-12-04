@@ -21,6 +21,8 @@ export type J2meAction =
 
 export type ScreenRatioMode = 'auto' | '240x320' | '320x240';
 
+export type QualityMode = 'smooth' | 'hd';
+
 export type KeyBindings = Record<J2meAction, string[]>;
 
 export interface SaveFileBundle {

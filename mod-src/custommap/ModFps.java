@@ -7,11 +7,23 @@
 public final class ModFps {
     private static final int TARGET_FRAME_MS = 33; // ~30 FPS
     private static f owner;
+    private static volatile int webSpeedPercent = 100;
+
+    public static void setWebSpeedPercent(int pct) {
+        if (pct < 100) pct = 100;
+        if (pct > 300) pct = 300;
+        webSpeedPercent = pct;
+    }
 
     public static int adjustedDelay(f game, int baseDelay) {
         owner = game;
         ModTouch.clampCamera(game);
-        return ModSpeed.adjustedDelay(game, baseDelay);
+        int delay = ModSpeed.adjustedDelay(game, baseDelay);
+        int pct = webSpeedPercent;
+        if (pct > 100 && game != null && game.modGet(0) == 28 && game.mb_v == 1) {
+            delay = Math.max(16, (delay * 100) / pct);
+        }
+        return delay;
     }
 
     private static void sleepQuietly(int ms) {
@@ -41,7 +53,8 @@ public final class ModFps {
             long rem = end - now;
             if (rem <= 0) break;
 
-            int stepMs = ModTouch.isDraggingPan() ? 16 : TARGET_FRAME_MS;
+            boolean dragging = ModTouch.isDraggingPan();
+            int stepMs = dragging ? 16 : TARGET_FRAME_MS;
             long sleepMs = rem > stepMs ? stepMs : rem;
             sleepQuietly((int) sleepMs);
 
@@ -54,17 +67,18 @@ public final class ModFps {
                 origAe = 0;
                 continue;
             }
-            if (ModTouch.isDraggingPan()) {
+            if (dragging || ModTouch.isDraggingPan()) {
                 continue;
             }
 
-            // Interpolate any pending keyboard-pan camera pixel offset across sub-frames
+            // Only repaint sub-frames when keyboard camera pan interpolation is active;
+            // skipping idle sub-frame repaints saves ~65% CheerpJ canvas bridge overhead.
             if (origAd != 0 || origAe != 0) {
                 g.ad = (int) ((origAd * rem) / delayMs);
                 g.ae = (int) ((origAe * rem) / delayMs);
+                g.repaint();
+                g.serviceRepaints();
             }
-            g.repaint();
-            g.serviceRepaints();
         }
         if (!ModTouch.isDraggingPan() && (origAd != 0 || origAe != 0)) {
             g.ad = 0;
