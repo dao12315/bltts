@@ -342,6 +342,22 @@ public class PatchScreen {
             d[p + 2] = (byte) modRef;
         }
 
+        void patchBipush(String methodName, String methodDesc, int pc, int expectedOld, int newVal) {
+            MethodInfo m = getMethod(methodName, methodDesc);
+            Attr codeAttr = null;
+            for (Attr a : m.attrs) {
+                if ("Code".equals(utf(a.nameIdx))) { codeAttr = a; break; }
+            }
+            if (codeAttr == null) throw new IllegalStateException("Missing Code in " + methodName);
+            byte[] d = codeAttr.data;
+            int op = d[8 + pc] & 0xff;
+            if (op != 0x10) throw new IllegalStateException("Expected bipush at " + methodName + ":" + pc + " got " + op);
+            int cur = d[8 + pc + 1];
+            if (cur == newVal) return;
+            if (cur != expectedOld) throw new IllegalStateException("Expected " + expectedOld + " at " + methodName + ":" + pc + " got " + cur);
+            d[8 + pc + 1] = (byte) newVal;
+        }
+
         boolean isMethodTarget(int cpIdx, String owner, String name, String desc) {
             if (cpIdx <= 0 || cpIdx >= cp.size()) return false;
             CpEntry e = cp.get(cpIdx);
@@ -423,6 +439,7 @@ public class PatchScreen {
         cf.patchCode3("c", "()V", 404, 0x11, "298", "d4", "()I");
         cf.patchCode3("c", "()V", 410, 0x11, "272", "d5", "()I");
         cf.patchCode3("c", "()V", 422, 0x11, "234", "d7", "()I");
+        cf.patchBipush("c", "()V", 279, 38, 44);
         cf.patchCode3("c", "()V", 439, 0x11, "282", "d10", "()I");
         cf.patchCode3("c", "()V", 446, 0x11, "320", "h", "()I");
         Files.write(outDir.resolve("e.class"), cf.toBytes());
@@ -440,6 +457,13 @@ public class PatchScreen {
         int aFrameMethod = cf.findMethodref("f", "a", "(" + GFX + "III)V");
         int aSpriteMethod = cf.findMethodref("f", "a", "(III)V");
         int dAnimMethod = cf.findMethodref("f", "d", "(IIII)V");
+        int mRefreshMethod = cf.findMethodref("f", "m", "()V");
+        int eArrField = cf.findFieldref("f", "e", "[B");
+        int aByteArrField = cf.findFieldref("f", "a", "[B");
+        int aShortArrField = cf.findFieldref("f", "a", "[S");
+        int aBoolArrField = cf.findFieldref("f", "a", "[Z");
+        int bBoolArrField = cf.findFieldref("f", "b", "[Z");
+        int mbGetMethod = cf.findMethodref("ModBuildings", "get", "(Ljava/lang/Object;I)I");
 
         cf.addMethod(0x0001, "modBufGfx", "(I)" + GFX, 2, 2, new byte[]{
                 (byte) 0xB2, (byte) (gfxArrField >>> 8), (byte) gfxArrField, 0x1B, 0x32, (byte) 0xB0 // getstatic, iload_1, aaload, areturn
@@ -462,6 +486,42 @@ public class PatchScreen {
         cf.addMethod(0x0001, "modDrawAnim", "(IIII)V", 5, 5, new byte[]{
                 0x2A, 0x1B, 0x1C, 0x1D, 0x15, 0x04, (byte) 0xB7, (byte) (dAnimMethod >>> 8), (byte) dAnimMethod, (byte) 0xB1
         });
+        cf.addMethod(0x0001, "modRefreshMap", "()V", 1, 1, new byte[]{
+                0x2A, (byte) 0xB7, (byte) (mRefreshMethod >>> 8), (byte) mRefreshMethod, (byte) 0xB1
+        });
+        cf.addMethod(0x0001, "modEByte", "(I)I", 2, 2, new byte[]{
+                0x2A, (byte) 0xB4, (byte) (eArrField >>> 8), (byte) eArrField, 0x1B, (byte) 0xB8, (byte) (mbGetMethod >>> 8), (byte) mbGetMethod, (byte) 0xAC
+        });
+        cf.addMethod(0x0001, "modSlotActive", "(I)Z", 2, 2, new byte[]{
+                0x2A, (byte) 0xB4, (byte) (aBoolArrField >>> 8), (byte) aBoolArrField, 0x1B, (byte) 0xB8, (byte) (mbGetMethod >>> 8), (byte) mbGetMethod, (byte) 0xAC
+        });
+        cf.addMethod(0x0001, "modSlotDirty", "(I)Z", 2, 2, new byte[]{
+                0x2A, (byte) 0xB4, (byte) (bBoolArrField >>> 8), (byte) bBoolArrField, 0x1B, (byte) 0xB8, (byte) (mbGetMethod >>> 8), (byte) mbGetMethod, (byte) 0xAC
+        });
+        cf.addMethod(0x0001, "modPhysSlot", "(I)I", 3, 2, new byte[]{
+                0x2A, (byte) 0xB4, (byte) (aByteArrField >>> 8), (byte) aByteArrField,
+                0x2A, (byte) 0xB4, (byte) (aShortArrField >>> 8), (byte) aShortArrField,
+                0x11, 0x00, (byte) 195, 0x35,
+                0x1B, 0x60,
+                (byte) 0xB8, (byte) (mbGetMethod >>> 8), (byte) mbGetMethod,
+                (byte) 0xAC
+        });
+        cf.addMethod(0x0001, "modPhysSlot", "(I)I", 4, 2, new byte[]{
+                0x2A, (byte) 0xB4, (byte) (aByteArrField >>> 8), (byte) aByteArrField,
+                0x2A, (byte) 0xB4, (byte) (aShortArrField >>> 8), (byte) aShortArrField,
+                0x11, 0x00, (byte) 195, 0x35,
+                0x1B, 0x60,
+                (byte) 0xB8, (byte) (mbGetMethod >>> 8), (byte) mbGetMethod,
+                (byte) 0xAC
+        });
+        cf.addMethod(0x0001, "modPhysSlot", "(I)I", 3, 2, new byte[]{
+                0x2A, (byte) 0xB4, (byte) (aByteArrField >>> 8), (byte) aByteArrField,
+                0x2A, (byte) 0xB4, (byte) (aShortArrField >>> 8), (byte) aShortArrField,
+                0x11, 0x00, (byte) 195, 0x35,
+                0x1B, 0x60,
+                (byte) 0xB8, (byte) (mbGetMethod >>> 8), (byte) mbGetMethod,
+                (byte) 0xAC
+        });
 
         // f.<init>(tribes) -> capture Canvas fullscreen dimensions immediately
         List<Integer> fsHits = cf.findOpWithTarget("<init>", "(Ltribes;)V", 0xB6,
@@ -474,6 +534,7 @@ public class PatchScreen {
 
         // origPaint(Graphics)
         cf.patchCode3("origPaint", "(" + GFX + ")V", 51, 0x11, "262", "bufWMinus2", "()I");
+        cf.patchCode3("origPaint", "(" + GFX + ")V", 441, 0xB7, "f.a:(" + GFX + "III)V", "drawSlotPortrait", "(Lf;" + GFX + "III)V");
         cf.patchCode3("origPaint", "(" + GFX + ")V", 496, 0xB7, "f.a:(" + GFX + "III)V", "drawDivider", "(Lf;" + GFX + "III)V");
         cf.patchCode3("origPaint", "(" + GFX + ")V", 543, 0x11, "320", "h", "()I");
         cf.patchCode3("origPaint", "(" + GFX + ")V", 558, 0xB7, "f.a:(" + GFX + "III)V", "drawDivider", "(Lf;" + GFX + "III)V");

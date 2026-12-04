@@ -103,9 +103,18 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
   const tracks = new Map<number, TouchTrack>();
   const SWIPE_THRESHOLD = 16;
   const MAX_ANCHOR_RADIUS = 34;
+  let cachedRect: DOMRect | null = null;
+
+  const invalidateRect = () => {
+    cachedRect = null;
+  };
+  const getCanvasRect = (): DOMRect => {
+    if (!cachedRect) cachedRect = canvas.getBoundingClientRect();
+    return cachedRect;
+  };
 
   const mapToJ2meCoords = (clientX: number, clientY: number): { x: number; y: number } => {
-    const rect = canvas.getBoundingClientRect();
+    const rect = getCanvasRect();
     const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
     const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
     const x = Math.max(0, Math.min(canvas.width - 1, Math.floor((clientX - rect.left) * scaleX)));
@@ -114,7 +123,7 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
   };
 
   const resolveTapAction = (clientX: number, clientY: number): { action: J2meAction; label: string } => {
-    const rect = canvas.getBoundingClientRect();
+    const rect = getCanvasRect();
     if (rect.width > 0 && rect.height > 0) {
       const rx = (clientX - rect.left) / rect.width;
       const ry = (clientY - rect.top) / rect.height;
@@ -130,6 +139,7 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
 
   const onPointerDown = (e: PointerEvent) => {
     e.preventDefault();
+    cachedRect = canvas.getBoundingClientRect();
     canvas.focus({ preventScroll: true });
     try {
       canvas.setPointerCapture?.(e.pointerId);
@@ -238,10 +248,18 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
     }
   };
 
+  const preventNativeLongPress = (e: Event) => {
+    e.preventDefault();
+  };
+
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUpOrCancel);
   canvas.addEventListener('pointercancel', onPointerUpOrCancel);
+  canvas.addEventListener('touchstart', preventNativeLongPress, { passive: false });
+  canvas.addEventListener('contextmenu', preventNativeLongPress);
+  canvas.addEventListener('selectstart', preventNativeLongPress);
+  window.addEventListener('resize', invalidateRect);
 
   return () => {
     tracks.clear();
@@ -249,5 +267,182 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUpOrCancel);
     canvas.removeEventListener('pointercancel', onPointerUpOrCancel);
+    canvas.removeEventListener('touchstart', preventNativeLongPress);
+    canvas.removeEventListener('contextmenu', preventNativeLongPress);
+    canvas.removeEventListener('selectstart', preventNativeLongPress);
+    window.removeEventListener('resize', invalidateRect);
+  };
+}
+
+export interface MapJoystickOptions {
+  container: HTMLElement;
+  knob: HTMLElement;
+  canvas: HTMLCanvasElement;
+  runtime: J2meRuntime;
+  isTouchToKeyEnabled: () => boolean;
+}
+
+/**
+ * Analog thumbstick overlay for smooth 360-degree map camera panning via ModTouch pointer deltas
+ * (or D-Pad directions when Touch-to-Key mode is active).
+ */
+export function attachMapJoystick(opts: MapJoystickOptions): () => void {
+  const { container, knob, canvas, runtime, isTouchToKeyEnabled } = opts;
+  const MAX_RADIUS = 26;
+  const DEADZONE = 0.16;
+  const PAN_PX_PER_TICK = 14;
+
+  let activePointerId: number | null = null;
+  let centerClientX = 0;
+  let centerClientY = 0;
+  let nx = 0;
+  let ny = 0;
+  let panTimer: ReturnType<typeof setInterval> | null = null;
+  let virtX = 0;
+  let virtY = 0;
+  let keyDir: J2meAction | null = null;
+
+  const stopLoop = () => {
+    if (panTimer) {
+      clearInterval(panTimer);
+      panTimer = null;
+    }
+    if (keyDir) {
+      runtime.releaseAction(keyDir, 'joystick');
+      keyDir = null;
+    }
+  };
+
+  const resetKnob = () => {
+    knob.style.transform = 'translate3d(0px, 0px, 0px)';
+    container.classList.remove('active');
+    nx = 0;
+    ny = 0;
+  };
+
+  const startPanStroke = () => {
+    const w = canvas.width || 240;
+    const h = canvas.height || 320;
+    virtX = Math.floor(w / 2);
+    virtY = Math.floor(h / 2);
+    runtime.queuePointer('pointerpressed', virtX, virtY);
+  };
+
+  const tickPan = () => {
+    if (activePointerId === null) return;
+    if (isTouchToKeyEnabled()) {
+      const mag = Math.hypot(nx, ny);
+      if (mag < DEADZONE) {
+        if (keyDir) {
+          runtime.releaseAction(keyDir, 'joystick');
+          keyDir = null;
+        }
+        return;
+      }
+      const nextDir: J2meAction =
+        Math.abs(nx) > Math.abs(ny) ? (nx > 0 ? 'RIGHT' : 'LEFT') : ny > 0 ? 'DOWN' : 'UP';
+      if (keyDir !== nextDir) {
+        if (keyDir) runtime.releaseAction(keyDir, 'joystick');
+        keyDir = nextDir;
+        runtime.pressAction(nextDir, 'joystick');
+      }
+      return;
+    }
+
+    const mag = Math.hypot(nx, ny);
+    if (mag < DEADZONE) return;
+
+    const w = canvas.width || 240;
+    const h = canvas.height || 320;
+    const dx = -nx * PAN_PX_PER_TICK;
+    const dy = -ny * PAN_PX_PER_TICK;
+    let nextX = Math.round(virtX + dx);
+    let nextY = Math.round(virtY + dy);
+
+    if (nextX < 20 || nextX > w - 20 || nextY < 24 || nextY > h - 24) {
+      runtime.queuePointer('pointerreleased', virtX, virtY);
+      startPanStroke();
+      const kickX = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? Math.max(10, dx) : Math.min(-10, dx)) : dx;
+      const kickY = Math.abs(dy) > Math.abs(dx) ? (dy >= 0 ? Math.max(10, dy) : Math.min(-10, dy)) : dy;
+      nextX = Math.round(virtX + kickX);
+      nextY = Math.round(virtY + kickY);
+    }
+    virtX = Math.max(8, Math.min(w - 8, nextX));
+    virtY = Math.max(8, Math.min(h - 8, nextY));
+    runtime.queuePointer('pointerdragged', virtX, virtY);
+  };
+
+  const updateStick = (clientX: number, clientY: number) => {
+    let dx = clientX - centerClientX;
+    let dy = clientY - centerClientY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > MAX_RADIUS) {
+      const s = MAX_RADIUS / dist;
+      dx *= s;
+      dy *= s;
+    }
+    nx = dx / MAX_RADIUS;
+    ny = dy / MAX_RADIUS;
+    knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
+  };
+
+  const onDown = (e: PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = container.getBoundingClientRect();
+    centerClientX = rect.left + rect.width / 2;
+    centerClientY = rect.top + rect.height / 2;
+    activePointerId = e.pointerId;
+    container.classList.add('active');
+    try {
+      container.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore synthetic events
+    }
+    updateStick(e.clientX, e.clientY);
+    if (!isTouchToKeyEnabled()) {
+      startPanStroke();
+    }
+    stopLoop();
+    panTimer = setInterval(tickPan, 33);
+  };
+
+  const onMove = (e: PointerEvent) => {
+    if (activePointerId !== e.pointerId) return;
+    e.preventDefault();
+    updateStick(e.clientX, e.clientY);
+  };
+
+  const onUp = (e: PointerEvent) => {
+    if (activePointerId !== e.pointerId) return;
+    e.preventDefault();
+    activePointerId = null;
+    stopLoop();
+    if (!isTouchToKeyEnabled()) {
+      runtime.queuePointer('pointerreleased', virtX, virtY);
+    }
+    resetKnob();
+  };
+
+  const blockEvent = (e: Event) => e.preventDefault();
+
+  container.addEventListener('pointerdown', onDown);
+  container.addEventListener('pointermove', onMove);
+  container.addEventListener('pointerup', onUp);
+  container.addEventListener('pointercancel', onUp);
+  container.addEventListener('touchstart', blockEvent, { passive: false });
+  container.addEventListener('contextmenu', blockEvent);
+  container.addEventListener('selectstart', blockEvent);
+
+  return () => {
+    stopLoop();
+    resetKnob();
+    container.removeEventListener('pointerdown', onDown);
+    container.removeEventListener('pointermove', onMove);
+    container.removeEventListener('pointerup', onUp);
+    container.removeEventListener('pointercancel', onUp);
+    container.removeEventListener('touchstart', blockEvent);
+    container.removeEventListener('contextmenu', blockEvent);
+    container.removeEventListener('selectstart', blockEvent);
   };
 }

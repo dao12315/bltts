@@ -37,12 +37,12 @@ export function resolveScreenSize(
 
   // Higher display/viewport resolution -> larger logical canvas -> wider visible map FOV
   const dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
-  const effShort = shortSide * (dpr > 1 ? 1 + (dpr - 1) * 0.32 : 1);
-  const rawH = Math.round(320 + Math.max(0, effShort - 360) * 0.18);
-  const maxLogicalH = aspect > 2.0 ? 440 : 528;
+  const effShort = shortSide * (dpr > 1 ? 1 + (dpr - 1) * 0.25 : 1);
+  const rawH = Math.round(320 + Math.max(0, effShort - 360) * 0.16);
+  const maxLogicalH = aspect > 2.0 ? 384 : 416;
   let height = Math.max(320, Math.min(maxLogicalH, Math.round(rawH / 2) * 2));
   let width = Math.round((height * aspect) / 2) * 2;
-  const maxLogicalW = 1056;
+  const maxLogicalW = 800;
   if (width > maxLogicalW) {
     width = maxLogicalW;
     height = Math.max(320, Math.round(width / aspect / 2) * 2);

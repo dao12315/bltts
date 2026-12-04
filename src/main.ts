@@ -13,7 +13,7 @@ import {
   setSyncState,
 } from './cloud/cloudSave';
 import { buildCodeLookup, loadKeyBindings } from './controls/keymap';
-import { attachCanvasTouch, attachVirtualKeypad } from './controls/touchInput';
+import { attachCanvasTouch, attachMapJoystick, attachVirtualKeypad } from './controls/touchInput';
 import { J2meRuntime, resolveScreenSize } from './emulator/j2meRuntime';
 import {
   createProfileAndSwitch,
@@ -63,7 +63,7 @@ let codeLookup = buildCodeLookup(keyBindings);
 appRoot.innerHTML = `
   <header class="topbar">
     <div class="brand">
-      <img id="game-icon" class="brand-icon" alt="Game Icon" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" />
+      <img id="game-icon" class="brand-icon" draggable="false" alt="Game Icon" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" />
       <div class="brand-text">
         <div id="game-title" class="brand-title">Bộ Lạc 1.0.9</div>
         <div class="status-line">
@@ -128,6 +128,9 @@ appRoot.innerHTML = `
           <button type="button" class="tad-btn tad-menu" data-action="SOFT_RIGHT">☰ Menu</button>
         </div>
         <div id="gesture-badge" class="gesture-badge"></div>
+        <div id="map-joystick" class="map-joystick" aria-label="Cần điều khiển kéo bản đồ">
+          <div id="map-joystick-knob" class="map-joystick-knob">⊕</div>
+        </div>
         <div id="loading-overlay" class="loading-overlay">
           <div class="spinner"></div>
           <div class="loading-title" id="loading-title">Đang nạp J2ME Runtime...</div>
@@ -194,6 +197,8 @@ const statusText = document.getElementById('status-text') as HTMLElement;
 const gameTitleEl = document.getElementById('game-title') as HTMLElement;
 const gameIconEl = document.getElementById('game-icon') as HTMLImageElement;
 const gestureBadge = document.getElementById('gesture-badge') as HTMLElement;
+const mapJoystick = document.getElementById('map-joystick') as HTMLElement;
+const mapJoystickKnob = document.getElementById('map-joystick-knob') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
 const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
 const padsBtn = document.getElementById('btn-toggle-pads') as HTMLButtonElement | null;
@@ -230,18 +235,56 @@ canvas.width = initialCanvasSize.width;
 canvas.height = initialCanvasSize.height;
 fitCanvasToBezel();
 
-const resizeObserver = new ResizeObserver(() => fitCanvasToBezel());
+let fitRafId = 0;
+const scheduleFitCanvas = () => {
+  if (fitRafId) return;
+  fitRafId = requestAnimationFrame(() => {
+    fitRafId = 0;
+    fitCanvasToBezel();
+  });
+};
+
+const resizeObserver = new ResizeObserver(scheduleFitCanvas);
 resizeObserver.observe(canvasHolder);
-window.addEventListener('resize', () => requestAnimationFrame(fitCanvasToBezel));
+window.addEventListener('resize', scheduleFitCanvas);
 window.addEventListener('orientationchange', () => setTimeout(fitCanvasToBezel, 90));
 document.addEventListener('fullscreenchange', () => setTimeout(fitCanvasToBezel, 60));
 
+const allowTextSelect = (target: EventTarget | null): boolean =>
+  target instanceof Element && Boolean(target.closest('.modal-body, input, textarea, select'));
+
+document.addEventListener('contextmenu', (e) => {
+  if (!allowTextSelect(e.target)) e.preventDefault();
+});
+document.addEventListener('selectstart', (e) => {
+  if (!allowTextSelect(e.target)) e.preventDefault();
+});
+document.addEventListener('dragstart', (e) => e.preventDefault());
+
+const actionButtonsByAction = new Map<J2meAction, HTMLElement[]>();
+for (const btn of handheldShell.querySelectorAll<HTMLElement>('[data-action]')) {
+  const act = btn.dataset.action as J2meAction;
+  const list = actionButtonsByAction.get(act);
+  if (list) list.push(btn);
+  else actionButtonsByAction.set(act, [btn]);
+}
+const prevActiveActions = new Set<J2meAction>();
+
 function highlightActiveKeys(active: Set<J2meAction>): void {
-  const buttons = handheldShell.querySelectorAll<HTMLElement>('[data-action]');
-  for (const btn of buttons) {
-    const act = btn.dataset.action as J2meAction;
-    btn.classList.toggle('active', active.has(act));
+  for (const act of prevActiveActions) {
+    if (!active.has(act)) {
+      const list = actionButtonsByAction.get(act);
+      if (list) for (const btn of list) btn.classList.remove('active');
+    }
   }
+  for (const act of active) {
+    if (!prevActiveActions.has(act)) {
+      const list = actionButtonsByAction.get(act);
+      if (list) for (const btn of list) btn.classList.add('active');
+    }
+  }
+  prevActiveActions.clear();
+  for (const act of active) prevActiveActions.add(act);
 }
 
 const bootStart = performance.now();
@@ -306,6 +349,14 @@ attachCanvasTouch({
     gestureBadge.classList.add('visible');
     gestureTimer = setTimeout(() => gestureBadge.classList.remove('visible'), 900);
   },
+});
+
+attachMapJoystick({
+  container: mapJoystick,
+  knob: mapJoystickKnob,
+  canvas,
+  runtime,
+  isTouchToKeyEnabled: () => touchToKey,
 });
 
 const keymapModal = createKeymapModal(

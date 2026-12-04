@@ -33,6 +33,16 @@ public class f {
     int mb_O;
     int mb_P;
     int mb_Q;
+    int af;
+    int ag;
+    static int aV;
+    int aW;
+    int aX;
+    int aY;
+    int aZ;
+    int mb_ar;
+    int mb_as;
+    int mb_ad;
 
     public int getWidth() { return 240; }
     public int getHeight() { return 320; }
@@ -65,4 +75,9 @@ public class f {
     public void modDrawFrame(javax.microedition.lcdui.Graphics g, int id, int x, int y) {}
     public void modDrawSprite(int id, int x, int y) {}
     public void modDrawAnim(int id, int x, int y, int frame) {}
+    public void modRefreshMap() {}
+    public int modEByte(int idx) { return 0; }
+    public boolean modSlotActive(int idx) { return false; }
+    public boolean modSlotDirty(int idx) { return false; }
+    public int modPhysSlot(int idx) { return idx; }
 }

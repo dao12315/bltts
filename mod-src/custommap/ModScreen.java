@@ -52,7 +52,7 @@ public final class ModScreen {
     public static int splashY() { return 8 + H / 2; }
 
     public static int cols() {
-        int c = (W + 23) / 22;
+        int c = (W + 21) / 22 + 2;
         if (c < 11) c = 11;
         if (c > 95) c = 95;
         return c;
@@ -75,7 +75,7 @@ public final class ModScreen {
     public static int d4() { return H - 22; }
     public static int d5() { return H - 48; }
     public static int d7() { return H - 86; }
-    public static int d10() { return H - 38; }
+    public static int d10() { return H - 44; }
     public static int mCopyH() { return Math.max(16, H - 19); }
 
     public static int clampLimitW() { return Math.max(232, W - 8); }
@@ -101,63 +101,95 @@ public final class ModScreen {
         g.T = y + menuOy();
     }
 
-    private static boolean isHudSlot(int id) {
-        return id == 2 || id == 3 || id == 4 || id == 5 || id == 7 || id == 10;
+    private static int physSlot(f g, int id) {
+        if (g == null || id < 0 || id >= 20) return id;
+        int p = g.modPhysSlot(id);
+        return (p >= 0 && p < 13) ? p : id;
+    }
+
+    private static boolean isFullBarPhys(int phys) {
+        return phys == 2 || phys == 4 || phys == 5 || phys == 7 || phys == 10;
+    }
+
+    private static boolean isCenteredActionPhys(int phys) {
+        return phys == 5 || phys == 7 || phys == 10;
     }
 
     public static boolean onPanelBegin(f g) {
         currentF = g;
         syncSize(g);
+        boolean ok = g.modCheckC();
         int id = g.aD;
-        Graphics gx = g.modBufGfx(0);
-        if (gx != null && W > 240) {
-            if (isHudSlot(id)) {
-                int cx = gx.getClipX(), cy = gx.getClipY(), cw = gx.getClipWidth(), ch = gx.getClipHeight();
-                int bw = bufW();
-                gx.setClip(0, 0, bw, a0H());
-                if (g.mb_v == 1) {
-                    int sy = g.modSlotSrcY(id);
-                    int sh = g.modSlotH(id);
-                    if (sh > 0) {
-                        gx.setColor(0x2d2015);
-                        gx.fillRect(0, sy, bw, sh);
-                        gx.setColor(0x6c5132);
-                        gx.fillRect(0, sy, bw, 1);
-                        if (sh > 2) {
-                            gx.setColor(0x1b120b);
-                            gx.fillRect(0, sy + sh - 1, bw, 1);
+        if (W > 240 && g.modSlotDirty(id)) {
+            int phys = physSlot(g, id);
+            Graphics gx = g.modBufGfx(0);
+            if (gx != null) {
+                if (isFullBarPhys(phys)) {
+                    int cx = gx.getClipX(), cy = gx.getClipY(), cw = gx.getClipWidth(), ch = gx.getClipHeight();
+                    int bw = bufW();
+                    gx.setClip(0, 0, bw, a0H());
+                    if (g.mb_v == 1) {
+                        int sy = g.modSlotSrcY(phys);
+                        int sh = g.modSlotH(phys);
+                        if (sh > 0) {
+                            boolean centered = isCenteredActionPhys(phys);
+                            int fx = centered ? 0 : 251;
+                            int fw = bw - fx;
+                            if (fw > 0) {
+                                gx.setColor(0x2d2015);
+                                gx.fillRect(fx, sy, fw, sh);
+                                gx.setColor(0x6c5132);
+                                gx.fillRect(fx, sy, fw, 1);
+                                if (sh > 2) {
+                                    gx.setColor(0x1b120b);
+                                    gx.fillRect(fx, sy + sh - 1, fw, 1);
+                                }
+                            }
+                            if (centered) {
+                                int cardX = 11 + menuOx() - 2;
+                                int cardW = 244;
+                                gx.setColor(0x3b2919);
+                                gx.fillRect(cardX, sy + 1, cardW, Math.max(1, sh - 2));
+                                gx.setColor(0x9b7947);
+                                gx.drawRect(cardX, sy + 1, cardW - 1, Math.max(1, sh - 3));
+                            }
                         }
+                    } else if (phys == 2) {
+                        gx.setColor(0x2d2015);
+                        gx.fillRect(11, 8, W, 22);
+                        gx.setColor(0x6c5132);
+                        gx.fillRect(11, 8, W, 1);
+                        gx.setColor(0x1b120b);
+                        gx.fillRect(11, 29, W, 1);
                     }
-                } else if (id == 2) {
-                    gx.setColor(0x2d2015);
-                    gx.fillRect(11, 8, W, 22);
-                    gx.setColor(0x6c5132);
-                    gx.fillRect(11, 8, W, 1);
-                    gx.setColor(0x1b120b);
-                    gx.fillRect(11, 29, W, 1);
+                    gx.setClip(cx, cy, cw, ch);
+                } else if (g.mb_v != 1 && phys == 11) {
+                    int cx = gx.getClipX(), cy = gx.getClipY(), cw = gx.getClipWidth(), ch = gx.getClipHeight();
+                    gx.setClip(0, 0, bufW(), a0H());
+                    gx.setColor(0x18212e);
+                    gx.fillRect(11, 8, W, H);
+                    gx.setClip(cx, cy, cw, ch);
                 }
-                gx.setClip(cx, cy, cw, ch);
-            } else if (g.mb_v != 1 && id == 11) {
-                int cx = gx.getClipX(), cy = gx.getClipY(), cw = gx.getClipWidth(), ch = gx.getClipHeight();
-                gx.setClip(0, 0, bufW(), a0H());
-                gx.setColor(0x18212e);
-                gx.fillRect(11, 8, W, H);
-                gx.setClip(cx, cy, cw, ch);
             }
         }
-        return g.modCheckC();
+        return ok;
     }
 
     public static int panelAddX(int base, int delta) {
         int raw = base + delta;
         f g = currentF;
         if (g == null) return raw;
-        if (g.aD == 17) {
+        int id = g.aD;
+        int phys = physSlot(g, id);
+        if (id == 17) {
             if (raw >= 150) return raw + (W - 240);
             if (raw >= 90) return raw + menuOx();
             return raw;
         }
-        if (isHudSlot(g.aD)) {
+        if (isCenteredActionPhys(phys)) {
+            return raw + menuOx();
+        }
+        if (isFullBarPhys(phys) || phys == 3 || phys == 6 || phys == 8 || phys == 9) {
             return raw;
         }
         if (g.mb_v != 1) {
@@ -169,22 +201,50 @@ public final class ModScreen {
     public static int panelAddY(int base, int delta) {
         int raw = base + delta;
         f g = currentF;
-        if (g != null && g.mb_v != 1 && g.aD != 17 && g.mb_Q != 17 && !isHudSlot(g.aD)) {
-            return raw + menuOy();
+        if (g != null && g.mb_v != 1 && g.aD != 17 && g.mb_Q != 17) {
+            int phys = physSlot(g, g.aD);
+            if (!isFullBarPhys(phys) && phys != 3 && phys != 6 && phys != 8 && phys != 9) {
+                return raw + menuOy();
+            }
         }
         return raw;
     }
 
-    public static void drawDivider(f g, Graphics gr, int id, int x, int y) {
+    public static void drawSlotPortrait(f g, Graphics gr, int id, int x, int y) {
+        if (W > 240 && g != null && g.mb_v == 1 && y >= H / 2 && x > W - 240) {
+            int nx = x - (W - 240) + menuOx();
+            if (nx >= 0) x = nx;
+        }
         g.modDrawFrame(gr, id, x, y);
-        if (W > 240 && gr != null) {
-            int dx = x + 240;
+    }
+
+    public static void drawDivider(f g, Graphics gr, int id, int x, int y) {
+        boolean actionOpen = g != null && (g.modSlotActive(2) || g.modSlotActive(5) || g.modSlotActive(6) || g.modSlotActive(9));
+        if (W > 240 && gr != null && g != null && g.mb_v == 1) {
+            if (id == 524 && y > 0) {
+                // Ensure top bar 240..W is never polluted if slot 2 shifted vertically without redrawing
+                gr.setColor(0x2d2015);
+                gr.fillRect(x + 240, 0, W - (x + 240), y);
+            } else if (id == 528 && !actionOpen) {
+                int barX = Math.max(0, x - 11 + 240);
+                int barY = Math.max(0, y - 8);
+                int clearW = W - barX - 24;
+                if (clearW > 0) {
+                    gr.setColor(0x2d2015);
+                    gr.fillRect(barX, barY, clearW, Math.max(24, H - barY));
+                }
+            }
+        }
+        g.modDrawFrame(gr, id, x, y);
+        if (W > 240 && gr != null && !(id == 528 && actionOpen)) {
+            int dx = id == 528 ? Math.max(0, x - 11 + 240) : (x + 240);
+            int dy = id == 528 ? Math.max(0, y - 8) : y;
             int rem = W - dx;
             if (rem > 0) {
                 gr.setColor(0x7d613c);
-                gr.fillRect(dx, y, rem, 1);
+                gr.fillRect(dx, dy, rem, 1);
                 gr.setColor(0x3a2817);
-                gr.fillRect(dx, y + 1, rem, 1);
+                gr.fillRect(dx, dy + 1, rem, 1);
             }
         }
     }

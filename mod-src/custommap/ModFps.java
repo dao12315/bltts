@@ -10,6 +10,7 @@ public final class ModFps {
 
     public static int adjustedDelay(f game, int baseDelay) {
         owner = game;
+        ModTouch.clampCamera(game);
         return ModSpeed.adjustedDelay(game, baseDelay);
     }
 
@@ -25,6 +26,9 @@ public final class ModFps {
         f g = owner;
         if (g == null || g.mb_v != 1 || delayMs <= TARGET_FRAME_MS + 8) {
             sleepQuietly(delayMs);
+            if (g != null && g.mb_v == 1) {
+                ModTouch.applyPendingPan(g);
+            }
             return;
         }
         long start = System.currentTimeMillis();
@@ -37,14 +41,24 @@ public final class ModFps {
             long rem = end - now;
             if (rem <= 0) break;
 
-            long sleepMs = rem > TARGET_FRAME_MS ? TARGET_FRAME_MS : rem;
+            int stepMs = ModTouch.isDraggingPan() ? 16 : TARGET_FRAME_MS;
+            long sleepMs = rem > stepMs ? stepMs : rem;
             sleepQuietly((int) sleepMs);
 
             now = System.currentTimeMillis();
             rem = end - now;
-            if (rem <= 6) break;
+            if (rem <= 4) break;
 
-            // Interpolate any pending camera pixel offset across sub-frames
+            if (ModTouch.applyPendingPan(g)) {
+                origAd = 0;
+                origAe = 0;
+                continue;
+            }
+            if (ModTouch.isDraggingPan()) {
+                continue;
+            }
+
+            // Interpolate any pending keyboard-pan camera pixel offset across sub-frames
             if (origAd != 0 || origAe != 0) {
                 g.ad = (int) ((origAd * rem) / delayMs);
                 g.ae = (int) ((origAe * rem) / delayMs);
@@ -52,7 +66,7 @@ public final class ModFps {
             g.repaint();
             g.serviceRepaints();
         }
-        if (origAd != 0 || origAe != 0) {
+        if (!ModTouch.isDraggingPan() && (origAd != 0 || origAe != 0)) {
             g.ad = 0;
             g.ae = 0;
         }

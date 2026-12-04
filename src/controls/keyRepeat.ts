@@ -16,6 +16,14 @@ export class EventQueue {
     if (skipIfExists && this.queue.some(skipIfExists)) {
       return;
     }
+    if (evt.kind === 'pointerdragged' && this.queue.length > 0) {
+      const last = this.queue[this.queue.length - 1];
+      if (last.kind === 'pointerdragged') {
+        last.x = evt.x;
+        last.y = evt.y;
+        return;
+      }
+    }
     this.queue.push(evt);
     const resolve = this.waiters.shift();
     resolve?.();

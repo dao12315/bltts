@@ -101,8 +101,14 @@ function createSerializedWrapper(methodsObject) {
 
 
 const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-ctx.canvas.width = 10; ctx.canvas.height = 10;
-//document.body.appendChild(ctx.canvas);
+ctx.canvas.width = 64; ctx.canvas.height = 64;
+ctx.imageSmoothingEnabled = false;
+
+function ensureScratch(w, h) {
+  if (ctx.canvas.width < w) ctx.canvas.width = w;
+  if (ctx.canvas.height < h) ctx.canvas.height = h;
+  ctx.imageSmoothingEnabled = false;
+}
 
 async function transformBitmapOrCanvas(src, sx, sy, sw, sh, a90, mirror) {
   if (a90 == 0 && !mirror) {
@@ -110,27 +116,29 @@ async function transformBitmapOrCanvas(src, sx, sy, sw, sh, a90, mirror) {
   }
 
   const swap = a90 & 1;
+  const outW = swap ? sh : sw;
+  const outH = swap ? sw : sh;
 
-  ctx.canvas.width = swap ? sh : sw;
-  ctx.canvas.height = swap ? sw : sh;
+  ensureScratch(outW, outH);
+  ctx.clearRect(0, 0, outW, outH);
 
   ctx.save();
   if (a90 || mirror) {
-    ctx.translate(ctx.canvas.width/2, ctx.canvas.height/2);
+    ctx.translate(outW / 2, outH / 2);
     if (mirror) {
       ctx.scale(swap ? 1 : -1, swap ? -1 : 1);
     }
     ctx.rotate(a90 * 90 * Math.PI / 180);
     if (swap) {
-      ctx.translate(-ctx.canvas.height/2, -ctx.canvas.width/2);
+      ctx.translate(-outH / 2, -outW / 2);
     } else {
-      ctx.translate(-ctx.canvas.width/2, -ctx.canvas.height/2);
+      ctx.translate(-outW / 2, -outH / 2);
     }
   }
   ctx.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
   ctx.restore();
 
-  return await createImageBitmap(ctx.canvas);
+  return await createImageBitmap(ctx.canvas, 0, 0, outW, outH);
 }
 
 function castToUint8Clamped(int8) {
@@ -144,13 +152,12 @@ function castToInt8(uint8) {
 
 const CanvasImage = {
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasImage_bitmapFromColor(lib, width, height, r, g, b, a) {
-    ctx.canvas.width = width; ctx.canvas.height = height;
-
-    // ctx.clearRect(0, 0, width, height); // width always resets it.. I guess
-    ctx.fillStyle = `rgba(${r} ${g} ${b} / ${a/255})`;
+    ensureScratch(width, height);
+    ctx.clearRect(0, 0, width, height);
+    setColor(ctx, r, g, b, a);
     ctx.fillRect(0, 0, width, height);
 
-    return await createImageBitmap(ctx.canvas);
+    return await createImageBitmap(ctx.canvas, 0, 0, width, height);
   },
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasImage_bitmapFromBytes(lib, bytes, result) {
     const blob = new Blob([bytes]);
@@ -168,15 +175,12 @@ const CanvasImage = {
     return await transformBitmapOrCanvas(bmp, sx, sy, sw, sh, a90, mirror);
   },
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasImage_bitmapFromRGBAData(lib, rgba, width, height) {
-    ctx.canvas.width = width; ctx.canvas.height = height;
-
     const imageData = new ImageData(castToUint8Clamped(rgba), width, height);
-
-    ctx.putImageData(imageData, 0, 0);
-    return await createImageBitmap(ctx.canvas);
+    return await createImageBitmap(imageData);
   },
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasImage_getRGBAFromBitmap(lib, bmp, sx, sy, width, height) {
-    ctx.canvas.width = width; ctx.canvas.height = height;
+    ensureScratch(width, height);
+    ctx.clearRect(0, 0, width, height);
     ctx.drawImage(bmp, sx, sy, width, height, 0, 0, width, height);
 
     const imageData = ctx.getImageData(0, 0, width, height);
@@ -236,9 +240,22 @@ function roundRectPath(ctx, x, y, width, height, arcWidth, arcHeight) {
   ctx.closePath();
 }
 
-function setColor(ctx, r, g, b, a) {
-  ctx.fillStyle = `rgba(${r} ${g} ${b} / ${a/255})`;
-  ctx.strokeStyle = `rgba(${r} ${g} ${b} / ${a/255})`;
+const colorStrCache = new Map();
+const DASH_DOTTED = [2, 2];
+const DASH_SOLID = [];
+
+function setColor(targetCtx, r, g, b, a) {
+  const key = ((a & 255) << 24) | ((r & 255) << 16) | ((g & 255) << 8) | (b & 255);
+  if (targetCtx._colorKey === key) return;
+  targetCtx._colorKey = key;
+  let css = colorStrCache.get(key);
+  if (css === undefined) {
+    css = a === 255 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${(a / 255).toFixed(3)})`;
+    if (colorStrCache.size >= 4096) colorStrCache.clear();
+    colorStrCache.set(key, css);
+  }
+  targetCtx.fillStyle = css;
+  targetCtx.strokeStyle = css;
 }
 
 const CanvasGraphics = ({
@@ -251,9 +268,9 @@ const CanvasGraphics = ({
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawRGBAData(lib, targetCtx, rgba, width, height, x, y, blend) {
     if (blend) {
       // this is not putImageData, we need to blend here
-      ctx.canvas.width = width; ctx.canvas.height = height;
+      ensureScratch(width, height);
       ctx.putImageData(new ImageData(castToUint8Clamped(rgba), width, height), 0, 0);
-      targetCtx.drawImage(ctx.canvas, x, y);
+      targetCtx.drawImage(ctx.canvas, 0, 0, width, height, x, y, width, height);
     } else {
       targetCtx.putImageData(new ImageData(castToUint8Clamped(rgba), width, height), x, y);
     }
@@ -262,6 +279,7 @@ const CanvasGraphics = ({
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_bitmapToCanvasCtx(lib, bmp) {
     const newCtx = document.createElement('canvas').getContext('2d');
     newCtx.canvas.width = bmp.width; newCtx.canvas.height = bmp.height;
+    newCtx.imageSmoothingEnabled = false;
 
     newCtx.drawImage(bmp, 0, 0);
 
@@ -286,29 +304,46 @@ const CanvasGraphics = ({
     // we measure with this baseline
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = "left";
+    ctx.imageSmoothingEnabled = false;
 
     ctx.save();
     return ctx;
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setFullState(lib, ctx, fontStr, dotted, r, g, b, a, clipX, clipY, clipWidth, clipHeight, translateX, translateY) {
-    ctx.restore();
-    ctx.save();
-
-    ctx.font = fontStr;
-    if (dotted) {
-      ctx.setLineDash([2, 2]);
+  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setFullState(lib, targetCtx, fontStr, dotted, r, g, b, a, clipX, clipY, clipWidth, clipHeight, translateX, translateY) {
+    if (targetCtx._hasClip) {
+      targetCtx.restore();
+      targetCtx.save();
+      targetCtx._hasClip = false;
+      targetCtx._fontStr = '';
+      targetCtx._dotted = false;
+      targetCtx._colorKey = NaN;
+    } else {
+      targetCtx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
-    setColor(ctx, r, g, b, a);
-
-    if (clipX !== 0 || clipY !== 0 || clipWidth !== ctx.canvas.width || clipHeight !== ctx.canvas.height) {
-      ctx.beginPath();
-      ctx.rect(clipX, clipY, clipWidth, clipHeight);
-      ctx.clip();
+    if (targetCtx._fontStr !== fontStr) {
+      targetCtx._fontStr = fontStr;
+      targetCtx.font = fontStr;
+    }
+    const wantDotted = Boolean(dotted);
+    if (Boolean(targetCtx._dotted) !== wantDotted) {
+      targetCtx._dotted = wantDotted;
+      targetCtx.setLineDash(wantDotted ? DASH_DOTTED : DASH_SOLID);
     }
 
-    ctx.translate(translateX, translateY);
+    setColor(targetCtx, r, g, b, a);
+
+    if (clipX !== 0 || clipY !== 0 || clipWidth !== targetCtx.canvas.width || clipHeight !== targetCtx.canvas.height) {
+      targetCtx.beginPath();
+      targetCtx.rect(clipX, clipY, clipWidth, clipHeight);
+      targetCtx.clip();
+      targetCtx._hasClip = true;
+    }
+
+    if (translateX !== 0 || translateY !== 0) {
+      targetCtx.translate(translateX, translateY);
+    }
   },
 
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setColor(lib, ctx, r, g, b, a) {
@@ -316,11 +351,18 @@ const CanvasGraphics = ({
   },
 
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setFont(lib, ctx, fontStr) {
-    ctx.font = fontStr;
+    if (ctx._fontStr !== fontStr) {
+      ctx._fontStr = fontStr;
+      ctx.font = fontStr;
+    }
   },
 
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setDotted(lib, ctx, dotted) {
-    ctx.setLineDash(dotted ? [2, 2] : []);
+    const wantDotted = Boolean(dotted);
+    if (Boolean(ctx._dotted) !== wantDotted) {
+      ctx._dotted = wantDotted;
+      ctx.setLineDash(wantDotted ? DASH_DOTTED : DASH_SOLID);
+    }
   },
 
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_applyTranslate(lib, ctx, x, y) {
@@ -426,11 +468,10 @@ const CanvasGraphics = ({
 
   async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2(lib, ctx, source, sx, sy, dx, dy, width, height, flipY, withAlpha) {
     if (!withAlpha) {
-      // somehow needed?
-      ctx.save();
-      ctx.fillStyle = 'black';
+      const prevFill = ctx.fillStyle;
+      ctx.fillStyle = '#000';
       ctx.fillRect(dx, dy, width, height);
-      ctx.restore();
+      ctx.fillStyle = prevFill;
     }
     if (!flipY) {
       ctx.drawImage(source, sx, sy, width, height, dx, dy, width, height);
