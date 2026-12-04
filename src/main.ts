@@ -13,7 +13,7 @@ import {
   setSyncState,
 } from './cloud/cloudSave';
 import { buildCodeLookup, loadKeyBindings } from './controls/keymap';
-import { attachCanvasTouch, attachMapJoystick, attachVirtualKeypad } from './controls/touchInput';
+import { attachCanvasTouch, attachVirtualKeypad } from './controls/touchInput';
 import { J2meRuntime, resolveScreenSize } from './emulator/j2meRuntime';
 import {
   createProfileAndSwitch,
@@ -114,23 +114,25 @@ appRoot.innerHTML = `
         <div class="canvas-holder" id="canvas-holder">
           <canvas id="j2me-display" width="240" height="320" tabindex="0"></canvas>
         </div>
+        <div class="touch-options-drawer hidden" id="touch-options-drawer" aria-label="Tùy chọn thao tác">
+          <button type="button" class="tad-btn" data-action="NUM_1">⚔️ Tập hợp</button>
+          <button type="button" class="tad-btn" data-action="NUM_3">🛡️ Nhóm</button>
+          <button type="button" class="tad-btn" data-action="NUM_7">📍 Hẹn</button>
+          <button type="button" class="tad-btn" data-action="NUM_9">🏕️ Nhà</button>
+          <button type="button" class="tad-btn" data-action="STAR">⭐ Chọn*</button>
+          <button type="button" class="tad-btn" data-action="NUM_0">✕ Hủy</button>
+          <button type="button" class="tad-btn" data-action="POUND">#</button>
+        </div>
         <div class="touch-action-dock" id="touch-action-dock">
-          <button type="button" class="tad-btn tad-primary" data-action="SOFT_LEFT">🏠 Xây / Chọn</button>
+          <button type="button" class="tad-btn tad-primary" data-action="SOFT_LEFT">🏠 Chọn</button>
           <div class="tad-mid">
+            <button type="button" class="tad-btn tad-box" id="btn-box-select" aria-pressed="false">⬚ Khoanh vùng</button>
+            <button type="button" class="tad-btn" id="btn-touch-options" aria-expanded="false">⚡ Tùy chọn</button>
             <button type="button" class="tad-btn" data-action="FIRE">✓ OK</button>
-            <button type="button" class="tad-btn" data-action="NUM_1">⚔️ Tập hợp</button>
-            <button type="button" class="tad-btn" data-action="NUM_3">🛡️ Nhóm</button>
-            <button type="button" class="tad-btn" data-action="NUM_7">📍 Hẹn</button>
-            <button type="button" class="tad-btn" data-action="NUM_9">🏕️ Nhà</button>
-            <button type="button" class="tad-btn" data-action="STAR">⭐ Chọn*</button>
-            <button type="button" class="tad-btn" data-action="NUM_0">✕ Hủy</button>
           </div>
           <button type="button" class="tad-btn tad-menu" data-action="SOFT_RIGHT">☰ Menu</button>
         </div>
         <div id="gesture-badge" class="gesture-badge"></div>
-        <div id="map-joystick" class="map-joystick" aria-label="Cần điều khiển kéo bản đồ">
-          <div id="map-joystick-knob" class="map-joystick-knob">⊕</div>
-        </div>
         <div id="loading-overlay" class="loading-overlay">
           <div class="spinner"></div>
           <div class="loading-title" id="loading-title">Đang nạp J2ME Runtime...</div>
@@ -197,8 +199,9 @@ const statusText = document.getElementById('status-text') as HTMLElement;
 const gameTitleEl = document.getElementById('game-title') as HTMLElement;
 const gameIconEl = document.getElementById('game-icon') as HTMLImageElement;
 const gestureBadge = document.getElementById('gesture-badge') as HTMLElement;
-const mapJoystick = document.getElementById('map-joystick') as HTMLElement;
-const mapJoystickKnob = document.getElementById('map-joystick-knob') as HTMLElement;
+const boxSelectBtn = document.getElementById('btn-box-select') as HTMLButtonElement;
+const touchOptionsBtn = document.getElementById('btn-touch-options') as HTMLButtonElement;
+const touchOptionsDrawer = document.getElementById('touch-options-drawer') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
 const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
 const padsBtn = document.getElementById('btn-toggle-pads') as HTMLButtonElement | null;
@@ -334,11 +337,40 @@ const runtime = new J2meRuntime({
 
 attachVirtualKeypad({ root: handheldShell, runtime });
 
+let boxSelectMode = false;
+let touchOptionsOpen = false;
+
+const setTouchOptionsOpen = (open: boolean) => {
+  touchOptionsOpen = open;
+  touchOptionsDrawer.classList.toggle('hidden', !open);
+  touchOptionsBtn.classList.toggle('active', open);
+  touchOptionsBtn.setAttribute('aria-expanded', String(open));
+};
+
+const setBoxSelectMode = (enabled: boolean) => {
+  boxSelectMode = enabled;
+  boxSelectBtn.classList.toggle('active', enabled);
+  boxSelectBtn.setAttribute('aria-pressed', String(enabled));
+  runtime.queuePointer('pointerpressed', enabled ? -100 : -101, enabled ? -100 : -101);
+  showToast(
+    enabled
+      ? '⬚ Khoanh vùng: Vuốt trên màn hình để khoanh chọn'
+      : '✋ Di chuyển bản đồ: Giữ và kéo trên màn hình'
+  );
+};
+
+boxSelectBtn.addEventListener('click', () => setBoxSelectMode(!boxSelectMode));
+touchOptionsBtn.addEventListener('click', () => setTouchOptionsOpen(!touchOptionsOpen));
+canvas.addEventListener('pointerdown', () => {
+  if (touchOptionsOpen) setTouchOptionsOpen(false);
+});
+
 let gestureTimer: ReturnType<typeof setTimeout> | null = null;
 attachCanvasTouch({
   canvas,
   runtime,
   isTouchToKeyEnabled: () => touchToKey,
+  isBoxSelectEnabled: () => boxSelectMode,
   onGestureFeedback: (label) => {
     if (gestureTimer) clearTimeout(gestureTimer);
     if (!label) {
@@ -349,14 +381,6 @@ attachCanvasTouch({
     gestureBadge.classList.add('visible');
     gestureTimer = setTimeout(() => gestureBadge.classList.remove('visible'), 900);
   },
-});
-
-attachMapJoystick({
-  container: mapJoystick,
-  knob: mapJoystickKnob,
-  canvas,
-  runtime,
-  isTouchToKeyEnabled: () => touchToKey,
 });
 
 const keymapModal = createKeymapModal(
@@ -494,7 +518,9 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
   onToggleTouchToKey: () => {
     touchToKey = !touchToKey;
     localStorage.setItem(TOUCH_KEY_STORAGE_KEY, String(touchToKey));
-    showToast(touchToKey ? 'Touch-to-Key: Vuốt để di chuyển, chạm để OK' : 'Chạm trực tiếp gửi Pointer J2ME');
+    handheldShell.classList.toggle('direct-touch-ui', !touchToKey);
+    setTimeout(fitCanvasToBezel, 40);
+    showToast(touchToKey ? 'Touch-to-Key: Vuốt để di chuyển, chạm để OK' : 'Chạm trực tiếp: Kéo bản đồ & nhấn nút trên màn hình');
   },
   onToggleMute: toggleMute,
   onOpacityChange: (val) => {

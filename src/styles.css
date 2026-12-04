@@ -414,13 +414,42 @@ body {
   border-color: rgba(255, 160, 120, 0.45);
 }
 
+.tad-box.active {
+  background: rgba(245, 158, 11, 0.88);
+  border-color: #fde68a;
+  color: #0b0e14;
+}
+
+.touch-options-drawer {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(6px, env(safe-area-inset-bottom)) + 44px);
+  transform: translateX(-50%);
+  z-index: 26;
+  max-width: calc(100% - 20px);
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: rgba(12, 16, 24, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.touch-options-drawer.hidden {
+  display: none !important;
+}
+
 @media (hover: none) and (pointer: coarse) {
   .touch-action-dock,
   .handheld-shell.direct-touch-ui .touch-action-dock {
     display: flex;
   }
-  .map-joystick,
-  .handheld-shell.direct-touch-ui .map-joystick {
+  .touch-options-drawer:not(.hidden),
+  .handheld-shell.direct-touch-ui .touch-options-drawer:not(.hidden) {
     display: flex;
   }
 }
@@ -429,59 +458,16 @@ body {
   .handheld-shell.direct-touch-ui .touch-action-dock {
     display: flex;
   }
-  .handheld-shell.direct-touch-ui .map-joystick {
+  .handheld-shell.direct-touch-ui .touch-options-drawer:not(.hidden) {
     display: flex;
   }
 }
 
-/* Floating Analog Map Camera Joystick */
-.map-joystick {
-  display: none;
-  position: absolute;
-  left: max(12px, env(safe-area-inset-left));
-  bottom: calc(max(6px, env(safe-area-inset-bottom)) + 44px);
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  background: rgba(12, 16, 24, 0.56);
-  border: 1.5px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-  align-items: center;
-  justify-content: center;
-  z-index: 26;
-  touch-action: none;
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: grab;
-}
-
-.map-joystick.active {
-  border-color: rgba(245, 158, 11, 0.75);
-  background: rgba(16, 22, 34, 0.72);
-  cursor: grabbing;
-}
-
-.map-joystick-knob {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
+:fullscreen .touch-action-dock {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: #fff;
-  background: radial-gradient(circle at 35% 30%, #fbbf24, #d97706);
-  border: 1.5px solid rgba(255, 255, 255, 0.65);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
-  will-change: transform;
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
-:fullscreen .map-joystick {
+:fullscreen .touch-options-drawer:not(.hidden) {
   display: flex;
 }
 
@@ -650,10 +636,13 @@ body {
   border-radius: 14px;
 }
 
-/* Mobile Portrait (default phone experience!) */
+/* Mobile Portrait (full-screen touch experience, no D-pad/keypad!) */
 @media (max-width: 920px) {
   .desktop-only,
-  .desktop-only-grid {
+  .desktop-only-grid,
+  #btn-toggle-numpad,
+  .pad-left,
+  .pad-right {
     display: none !important;
   }
 
@@ -670,25 +659,23 @@ body {
   }
 
   .handheld-shell {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: minmax(0, 1fr) auto;
-    grid-template-areas:
-      'screen screen'
-      'left right';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'screen';
     width: 100%;
     height: 100%;
-    padding: 6px 8px 8px;
-    gap: 8px;
-    border-radius: 16px;
+    padding: 4px;
+    gap: 0;
+    border-radius: 14px;
   }
 
   .screen-bezel {
-    padding: 3px;
+    padding: 2px;
     border-radius: 12px;
-    height: auto;
-    aspect-ratio: var(--game-aspect, 16 / 9);
-    max-height: 100%;
-    align-self: center;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    max-height: none;
   }
 
   .pad-cluster {

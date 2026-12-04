@@ -77,6 +77,7 @@ export interface CanvasTouchOptions {
   canvas: HTMLCanvasElement;
   runtime: J2meRuntime;
   isTouchToKeyEnabled: () => boolean;
+  isBoxSelectEnabled?: () => boolean;
   onGestureFeedback?: (label: string | null) => void;
 }
 
@@ -90,7 +91,7 @@ export interface CanvasTouchOptions {
  * 2) Direct J2ME Pointer mode: maps CSS coordinates into J2ME Canvas space.
  */
 export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
-  const { canvas, runtime, isTouchToKeyEnabled, onGestureFeedback } = options;
+  const { canvas, runtime, isTouchToKeyEnabled, isBoxSelectEnabled, onGestureFeedback } = options;
 
   interface TouchTrack {
     anchorX: number;
@@ -175,6 +176,12 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
 
     if (track.mode === 'pointer') {
       const pt = mapToJ2meCoords(e.clientX, e.clientY);
+      if (!track.moved && Math.hypot(e.clientX - track.anchorX, e.clientY - track.anchorY) > 8) {
+        track.moved = true;
+        if (isBoxSelectEnabled?.()) {
+          onGestureFeedback?.('⬚ Khoanh vùng');
+        }
+      }
       runtime.queuePointer('pointerdragged', pt.x, pt.y);
       return;
     }

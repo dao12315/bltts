@@ -21,6 +21,12 @@ public final class ModTouch {
     private static volatile boolean panDirty;
     private static volatile boolean draggingPan;
     private static boolean dragged;
+    private static volatile boolean boxSelectMode;
+    private static volatile boolean boxSelecting;
+    private static int boxStartCol;
+    private static int boxStartRow;
+    private static int boxEndCol;
+    private static int boxEndRow;
 
     private static int clamp(int v, int lo, int hi) {
         return v < lo ? lo : (v > hi ? hi : v);
@@ -43,6 +49,12 @@ public final class ModTouch {
 
     /** Executed safely on the main game thread inside ModFps.waitFrame(). */
     public static boolean applyPendingPan(f g) {
+        if (boxSelecting && g != null && g.modGet(0) == 28 && g.mb_v == 1) {
+            g.mb_y = boxStartCol;
+            g.mb_A = boxStartRow;
+            g.mb_z = boxEndCol;
+            g.mb_B = boxEndRow;
+        }
         if (!panDirty || g == null || g.mb_v != 1) return false;
         panDirty = false;
         int camX = targetCamPxX;
@@ -95,10 +107,48 @@ public final class ModTouch {
     public static void paint(f g, javax.microedition.lcdui.Graphics gfx) {
         ModScreen.syncSize(g);
         clampCamera(g);
+        if (boxSelecting && g.modGet(0) == 28 && g.mb_v == 1) {
+            g.mb_y = boxStartCol;
+            g.mb_A = boxStartRow;
+            g.mb_z = boxEndCol;
+            g.mb_B = boxEndRow;
+        }
         g.origPaint(gfx);
     }
 
+    private static int panelTopForHud(f g) {
+        int h = g.getHeight();
+        return g.modSlotActive(6) ? h - 86 : ((g.modSlotActive(2) || g.modSlotActive(5)) ? h - 48 : (g.modSlotActive(9) ? h - 44 : h - 22));
+    }
+
+    private static void updateBoxEndFromPointer(f g, int x, int y) {
+        int ox = (g.a - 11) + g.ad;
+        int oy = (g.b - 8) + g.bb - g.mb_ax + g.ae;
+        int maxCol = Math.min(Math.max(0, g.mb_O - 1), Math.max(0, (g.c - 1) - g.mb_I));
+        int maxRow = Math.min(Math.max(0, g.mb_P - 1), Math.max(0, (g.d - 1) - g.mb_K));
+        boxEndCol = clamp(floorDiv(x - ox, 22), 0, maxCol);
+        boxEndRow = clamp(floorDiv(y - oy, 16), 0, maxRow);
+        g.mb_y = boxStartCol;
+        g.mb_A = boxStartRow;
+        g.mb_z = boxEndCol;
+        g.mb_B = boxEndRow;
+    }
+
     public static void pointerPressed(f g, int x, int y) {
+        if (x == -100 && y == -100) {
+            boxSelectMode = true;
+            boxSelecting = false;
+            return;
+        }
+        if (x == -101 && y == -101) {
+            if (boxSelecting) {
+                boxSelecting = false;
+                g.keyReleased(-5);
+            }
+            boxSelectMode = false;
+            return;
+        }
+
         downX = x;
         downY = y;
         lastMenuX = x;
@@ -106,9 +156,36 @@ public final class ModTouch {
         downCamPxX = g.mb_I * 22 - g.ad;
         downCamPxY = g.mb_K * 16 - g.ae;
         dragged = false;
+
+        if (boxSelectMode && g.modGet(0) == 28 && g.mb_v == 1 && y < panelTopForHud(g)) {
+            int ox = (g.a - 11) + g.ad;
+            int oy = (g.b - 8) + g.bb - g.mb_ax + g.ae;
+            int maxCol = Math.min(Math.max(0, g.mb_O - 1), Math.max(0, (g.c - 1) - g.mb_I));
+            int maxRow = Math.min(Math.max(0, g.mb_P - 1), Math.max(0, (g.d - 1) - g.mb_K));
+            int col = clamp(floorDiv(x - ox, 22), 0, maxCol);
+            int row = clamp(floorDiv(y - oy, 16), 0, maxRow);
+            boxSelecting = true;
+            boxStartCol = col;
+            boxStartRow = row;
+            boxEndCol = col;
+            boxEndRow = row;
+            g.mb_y = col;
+            g.mb_z = col;
+            g.mb_A = row;
+            g.mb_B = row;
+            g.keyPressed(-5);
+            g.repaint();
+        }
     }
 
     public static void pointerDragged(f g, int x, int y) {
+        if (boxSelecting && g.modGet(0) == 28 && g.mb_v == 1) {
+            dragged = true;
+            updateBoxEndFromPointer(g, x, y);
+            g.repaint();
+            return;
+        }
+
         int dx = x - downX;
         int dy = y - downY;
         if (!dragged && (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= 8) {
@@ -156,6 +233,16 @@ public final class ModTouch {
     }
 
     public static void pointerReleased(f g, int x, int y) {
+        if (boxSelecting) {
+            boxSelecting = false;
+            if (g.modGet(0) == 28 && g.mb_v == 1) {
+                updateBoxEndFromPointer(g, x, y);
+            }
+            g.keyReleased(-5);
+            g.repaint();
+            return;
+        }
+
         if (dragged) {
             draggingPan = false;
             if (g.modGet(0) == 28 && g.mb_v == 1) {
@@ -190,7 +277,7 @@ public final class ModTouch {
 
         if (g.modGet(0) == 28 && g.mb_v == 1) {
             // Direct tap on Build / Rally / Action quickbar icons
-            int panelTop = g.modSlotActive(6) ? h - 86 : ((g.modSlotActive(2) || g.modSlotActive(5)) ? h - 48 : (g.modSlotActive(9) ? h - 44 : h - 22));
+            int panelTop = panelTopForHud(g);
             if (y >= panelTop) {
                 if (g.aW > 0 && g.mb_ar > 0 && f.aV > 0) {
                     if (x >= g.aY - 22 && x < g.aY) {
