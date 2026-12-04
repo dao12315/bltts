@@ -216,19 +216,19 @@ public final class ModTouch {
         // Menu drag scrolling
         int mdx = x - lastMenuX;
         int mdy = y - lastMenuY;
-        if (mdy >= 20) {
+        if (mdy >= 16) {
             tapKey(g, -2); // DOWN
-            lastMenuY += 20;
-        } else if (mdy <= -20) {
+            lastMenuY += 16;
+        } else if (mdy <= -16) {
             tapKey(g, -1); // UP
-            lastMenuY -= 20;
+            lastMenuY -= 16;
         }
-        if (mdx >= 24) {
+        if (mdx >= 20) {
             tapKey(g, -4); // RIGHT
-            lastMenuX += 24;
-        } else if (mdx <= -24) {
+            lastMenuX += 20;
+        } else if (mdx <= -20) {
             tapKey(g, -3); // LEFT
-            lastMenuX -= 24;
+            lastMenuX -= 20;
         }
     }
 

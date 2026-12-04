@@ -115,6 +115,10 @@ appRoot.innerHTML = `
           <canvas id="j2me-display" width="240" height="320" tabindex="0"></canvas>
         </div>
         <div class="touch-options-drawer hidden" id="touch-options-drawer" aria-label="Tùy chọn thao tác">
+          <button type="button" class="tad-btn" data-action="UP" aria-label="Lên">▲</button>
+          <button type="button" class="tad-btn" data-action="DOWN" aria-label="Xuống">▼</button>
+          <button type="button" class="tad-btn" data-action="LEFT" aria-label="Trái">◀</button>
+          <button type="button" class="tad-btn" data-action="RIGHT" aria-label="Phải">▶</button>
           <button type="button" class="tad-btn" data-action="NUM_1">⚔️ Tập hợp</button>
           <button type="button" class="tad-btn" data-action="NUM_3">🛡️ Nhóm</button>
           <button type="button" class="tad-btn" data-action="NUM_7">📍 Hẹn</button>
@@ -126,7 +130,7 @@ appRoot.innerHTML = `
         <div class="touch-action-dock" id="touch-action-dock">
           <button type="button" class="tad-btn tad-primary" data-action="SOFT_LEFT">🏠 Chọn</button>
           <div class="tad-mid">
-            <button type="button" class="tad-btn tad-box" id="btn-box-select" aria-pressed="false">⬚ Khoanh vùng</button>
+            <button type="button" class="tad-btn tad-box" id="btn-box-select" aria-pressed="false">⬚ Khoanh</button>
             <button type="button" class="tad-btn" id="btn-touch-options" aria-expanded="false">⚡ Tùy chọn</button>
             <button type="button" class="tad-btn" data-action="FIRE">✓ OK</button>
           </div>

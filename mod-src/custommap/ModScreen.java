@@ -180,20 +180,20 @@ public final class ModScreen {
         f g = currentF;
         if (g == null) return raw;
         int id = g.aD;
-        int phys = physSlot(g, id);
         if (id == 17) {
             if (raw >= 150) return raw + (W - 240);
             if (raw >= 90) return raw + menuOx();
             return raw;
         }
+        if (g.mb_v != 1) {
+            return raw + menuOx();
+        }
+        int phys = physSlot(g, id);
         if (isCenteredActionPhys(phys)) {
             return raw + menuOx();
         }
         if (isFullBarPhys(phys) || phys == 3 || phys == 6 || phys == 8 || phys == 9) {
             return raw;
-        }
-        if (g.mb_v != 1) {
-            return raw + menuOx();
         }
         return raw;
     }
@@ -203,7 +203,7 @@ public final class ModScreen {
         f g = currentF;
         if (g != null && g.mb_v != 1 && g.aD != 17 && g.mb_Q != 17) {
             int phys = physSlot(g, g.aD);
-            if (!isFullBarPhys(phys) && phys != 3 && phys != 6 && phys != 8 && phys != 9) {
+            if (phys != 2) {
                 return raw + menuOy();
             }
         }
