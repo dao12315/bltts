@@ -24,6 +24,12 @@
       ]
     },
     {
+      "source": "/runtime/libjs/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
       "source": "/runtime/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=86400" }

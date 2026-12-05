@@ -204,10 +204,10 @@ export class J2meRuntime {
       ] = await Promise.all([
         import(/* @vite-ignore */ runtimeUrl('libmedia/libmedia.js')),
         import(/* @vite-ignore */ runtimeUrl('libmidi/libmidi.js')),
-        import(/* @vite-ignore */ runtimeUrl('libjs/libcanvasfont.js')),
-        import(/* @vite-ignore */ runtimeUrl('libjs/libcanvasgraphics.js')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libcanvasfont.js?v=3')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libcanvasgraphics.js?v=3')),
         import(/* @vite-ignore */ runtimeUrl('libjs/libgles2.js')),
-        import(/* @vite-ignore */ runtimeUrl('libjs/libjsreference.js')),
+        import(/* @vite-ignore */ runtimeUrl('libjs/libjsreference.js?v=3')),
         import(/* @vite-ignore */ runtimeUrl('libjs/libmediabridge.js')),
         import(/* @vite-ignore */ runtimeUrl('libjs/libmidibridge.js')),
         waitForCheerpJLoader(),
