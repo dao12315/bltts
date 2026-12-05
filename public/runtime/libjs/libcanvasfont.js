@@ -18,7 +18,7 @@ function syncFont(fontStr) {
 }
 
 export default {
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasFont_getTextWidth(lib, fontStr, text) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasFont_getTextWidth(lib, fontStr, text) {
     const key = fontStr + '\0' + text;
     let w = widthCache.get(key);
     if (w !== undefined) return w;
@@ -30,7 +30,7 @@ export default {
     widthCache.set(key, w);
     return w;
   },
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasFont_getFontMetrics(lib, fontStr, result) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasFont_getFontMetrics(lib, fontStr, result) {
     let cached = metricsCache.get(fontStr);
     if (!cached) {
       syncFont(fontStr);

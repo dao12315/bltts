@@ -5,7 +5,8 @@
  * sub-frames are skipped so logic speed never slows down.
  */
 public final class ModFps {
-    private static final int TARGET_FRAME_MS = 33; // ~30 FPS
+    private static final int TARGET_FRAME_MS = 28; // ~36 FPS keyboard pan
+    private static final int DRAG_PAN_STEP_MS = 12; // ~80 Hz touch pan polling
     private static f owner;
     private static volatile int webSpeedPercent = 100;
 
@@ -36,7 +37,7 @@ public final class ModFps {
     public static void waitFrame(int delayMs) {
         if (delayMs <= 0) return;
         f g = owner;
-        if (g == null || g.mb_v != 1 || delayMs <= TARGET_FRAME_MS + 8) {
+        if (g == null || g.mb_v != 1 || delayMs <= 16) {
             sleepQuietly(delayMs);
             if (g != null && g.mb_v == 1) {
                 ModTouch.applyPendingPan(g);
@@ -54,7 +55,7 @@ public final class ModFps {
             if (rem <= 0) break;
 
             boolean dragging = ModTouch.isDraggingPan();
-            int stepMs = dragging ? 16 : TARGET_FRAME_MS;
+            int stepMs = dragging ? DRAG_PAN_STEP_MS : TARGET_FRAME_MS;
             long sleepMs = rem > stepMs ? stepMs : rem;
             sleepQuietly((int) sleepMs);
 

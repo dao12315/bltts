@@ -178,7 +178,8 @@ const CanvasImage = {
     const imageData = new ImageData(castToUint8Clamped(rgba), width, height);
     return await createImageBitmap(imageData);
   },
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasImage_getRGBAFromBitmap(lib, bmp, sx, sy, width, height) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasImage_getRGBAFromBitmap(lib, bmp, sx, sy, width, height) {
+    if (width <= 0 || height <= 0) return new Int8Array(0);
     ensureScratch(width, height);
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(bmp, sx, sy, width, height, 0, 0, width, height);
@@ -200,8 +201,8 @@ const CanvasImage = {
 
     return await createImageBitmap(ctx.canvas);
   },
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasImage_closeBitmap(lib, bmp) {
-    bmp.close();
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasImage_closeBitmap(lib, bmp) {
+    if (bmp && typeof bmp.close === 'function') bmp.close();
   }
 };
 
@@ -259,13 +260,15 @@ function setColor(targetCtx, r, g, b, a) {
 }
 
 const CanvasGraphics = ({
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_getRGBAFromCtx(lib, ctx, sx, sy, width, height) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_getRGBAFromCtx(lib, ctx, sx, sy, width, height) {
+    if (width <= 0 || height <= 0) return new Int8Array(0);
     const imageData = ctx.getImageData(sx, sy, width, height);
 
     return castToInt8(imageData.data);
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawRGBAData(lib, targetCtx, rgba, width, height, x, y, blend) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawRGBAData(lib, targetCtx, rgba, width, height, x, y, blend) {
+    if (width <= 0 || height <= 0) return;
     if (blend) {
       // this is not putImageData, we need to blend here
       ensureScratch(width, height);
@@ -276,28 +279,26 @@ const CanvasGraphics = ({
     }
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_bitmapToCanvasCtx(lib, bmp) {
-    const newCtx = document.createElement('canvas').getContext('2d');
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_bitmapToCanvasCtx(lib, bmp) {
+    const newCtx = document.createElement('canvas').getContext('2d', { desynchronized: true });
     newCtx.canvas.width = bmp.width; newCtx.canvas.height = bmp.height;
     newCtx.imageSmoothingEnabled = false;
 
     newCtx.drawImage(bmp, 0, 0);
 
-    bmp.close();
+    if (bmp && typeof bmp.close === 'function') bmp.close();
 
     return newCtx;
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_getCanvasFromCtx(lib, ctx) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_getCanvasFromCtx(lib, ctx) {
     return ctx.canvas;
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_createCanvasCtx(lib, width, height) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_createCanvasCtx(lib, width, height) {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    //document.body.appendChild(canvas);
-
 
     const ctx = canvas.getContext('2d', { desynchronized: true });
 
@@ -305,24 +306,88 @@ const CanvasGraphics = ({
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = "left";
     ctx.imageSmoothingEnabled = false;
-    ctx._dirtyTransform = false;
+    ctx._stateInited = false;
 
-    ctx.save();
     return ctx;
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setFullState(lib, targetCtx, fontStr, dotted, r, g, b, a, clipX, clipY, clipWidth, clipHeight, translateX, translateY) {
-    if (targetCtx._hasClip) {
-      targetCtx.restore();
-      targetCtx.save();
-      targetCtx._hasClip = false;
-      targetCtx._dirtyTransform = false;
-      targetCtx._fontStr = '';
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setFullState(lib, targetCtx, fontStr, dotted, r, g, b, a, clipX, clipY, clipWidth, clipHeight, translateX, translateY) {
+    const cw = targetCtx.canvas.width;
+    const ch = targetCtx.canvas.height;
+    if (!targetCtx._stateInited || targetCtx._initW !== cw || targetCtx._initH !== ch) {
+      targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+      targetCtx.imageSmoothingEnabled = false;
+      if (fontStr) {
+        targetCtx.font = fontStr;
+        targetCtx._fontStr = fontStr;
+      }
+      targetCtx._savedFontStr = targetCtx._fontStr || '';
       targetCtx._dotted = false;
       targetCtx._colorKey = NaN;
-    } else if (targetCtx._dirtyTransform) {
-      targetCtx.setTransform(1, 0, 0, 1, 0, 0);
-      targetCtx._dirtyTransform = false;
+      targetCtx._hasClip = false;
+      targetCtx._clipX = 0;
+      targetCtx._clipY = 0;
+      targetCtx._clipW = cw;
+      targetCtx._clipH = ch;
+      targetCtx._tx = 0;
+      targetCtx._ty = 0;
+      targetCtx._initW = cw;
+      targetCtx._initH = ch;
+      targetCtx._stateInited = true;
+      targetCtx.save();
+    }
+
+    const needClip = clipX !== 0 || clipY !== 0 || clipWidth !== cw || clipHeight !== ch;
+    const sameClip =
+      Boolean(targetCtx._hasClip) === needClip &&
+      (!needClip ||
+        (targetCtx._clipX === clipX &&
+          targetCtx._clipY === clipY &&
+          targetCtx._clipW === clipWidth &&
+          targetCtx._clipH === clipHeight));
+
+    if (!sameClip) {
+      if (targetCtx._hasClip) {
+        targetCtx.restore();
+        targetCtx.save();
+        targetCtx._hasClip = false;
+        targetCtx._tx = 0;
+        targetCtx._ty = 0;
+        targetCtx._fontStr = targetCtx._savedFontStr;
+        targetCtx._dotted = false;
+        targetCtx._colorKey = NaN;
+      } else if (targetCtx._tx !== 0 || targetCtx._ty !== 0) {
+        targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+        targetCtx._tx = 0;
+        targetCtx._ty = 0;
+      }
+
+      if (needClip) {
+        targetCtx.beginPath();
+        targetCtx.rect(clipX, clipY, Math.max(0, clipWidth), Math.max(0, clipHeight));
+        targetCtx.clip();
+        targetCtx._hasClip = true;
+        targetCtx._clipX = clipX;
+        targetCtx._clipY = clipY;
+        targetCtx._clipW = clipWidth;
+        targetCtx._clipH = clipHeight;
+      } else {
+        targetCtx._clipX = 0;
+        targetCtx._clipY = 0;
+        targetCtx._clipW = cw;
+        targetCtx._clipH = ch;
+      }
+    }
+
+    if (targetCtx._tx !== translateX || targetCtx._ty !== translateY) {
+      if (targetCtx._tx !== 0 || targetCtx._ty !== 0) {
+        targetCtx.translate(-targetCtx._tx, -targetCtx._ty);
+      }
+      if (translateX !== 0 || translateY !== 0) {
+        targetCtx.translate(translateX, translateY);
+      }
+      targetCtx._tx = translateX;
+      targetCtx._ty = translateY;
     }
 
     if (targetCtx._fontStr !== fontStr) {
@@ -336,32 +401,20 @@ const CanvasGraphics = ({
     }
 
     setColor(targetCtx, r, g, b, a);
-
-    if (clipX !== 0 || clipY !== 0 || clipWidth !== targetCtx.canvas.width || clipHeight !== targetCtx.canvas.height) {
-      targetCtx.beginPath();
-      targetCtx.rect(clipX, clipY, clipWidth, clipHeight);
-      targetCtx.clip();
-      targetCtx._hasClip = true;
-    }
-
-    if (translateX !== 0 || translateY !== 0) {
-      targetCtx.translate(translateX, translateY);
-      targetCtx._dirtyTransform = true;
-    }
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setColor(lib, ctx, r, g, b, a) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setColor(lib, ctx, r, g, b, a) {
     setColor(ctx, r, g, b, a);
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setFont(lib, ctx, fontStr) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setFont(lib, ctx, fontStr) {
     if (ctx._fontStr !== fontStr) {
       ctx._fontStr = fontStr;
       ctx.font = fontStr;
     }
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setDotted(lib, ctx, dotted) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_setDotted(lib, ctx, dotted) {
     const wantDotted = Boolean(dotted);
     if (Boolean(ctx._dotted) !== wantDotted) {
       ctx._dotted = wantDotted;
@@ -369,25 +422,29 @@ const CanvasGraphics = ({
     }
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_applyTranslate(lib, ctx, x, y) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_applyTranslate(lib, ctx, x, y) {
     if (x !== 0 || y !== 0) {
       ctx.translate(x, y);
-      ctx._dirtyTransform = true;
+      ctx._tx = (ctx._tx || 0) + x;
+      ctx._ty = (ctx._ty || 0) + y;
     }
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_putRGBAData(lib, ctx, rgbaData, x, y, width, height) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_putRGBAData(lib, ctx, rgbaData, x, y, width, height) {
+    if (width <= 0 || height <= 0) return;
     const imageData = new ImageData(castToUint8Clamped(rgbaData), width, height);
     ctx.putImageData(imageData, x, y);
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawArc(lib, ctx, x, y, width, height, start, arc) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawArc(lib, ctx, x, y, width, height, start, arc) {
+    if (width <= 0 || height <= 0) return;
     ctx.beginPath();
     ctx.ellipse(x+width/2+0.5, y+height/2+0.5, width/2, height/2, 0, -start*Math.PI/180, -start*Math.PI/180-arc*Math.PI/180, arc > 0);
     ctx.stroke();
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_fillArc(lib, ctx, x, y, width, height, start, arc) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_fillArc(lib, ctx, x, y, width, height, start, arc) {
+    if (width <= 0 || height <= 0) return;
     ctx.beginPath();
     ctx.moveTo(x+width/2, y+height/2);
     ctx.ellipse(x+width/2, y+height/2, width/2, height/2, 0, -start*Math.PI/180, -start*Math.PI/180-arc*Math.PI/180, arc > 0);
@@ -395,7 +452,7 @@ const CanvasGraphics = ({
     ctx.fill();
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawRect(lib, ctx, x, y, width, height) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawRect(lib, ctx, x, y, width, height) {
     // 0, 0 doesn't work like in java..
     width = width || 1;
     height = height || 1;
@@ -403,25 +460,27 @@ const CanvasGraphics = ({
     ctx.strokeRect(x+0.5, y+0.5, width, height);
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_clearRect(lib, ctx, x, y, width, height) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_clearRect(lib, ctx, x, y, width, height) {
     ctx.clearRect(x, y, width, height);
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_fillRect(lib, ctx, x, y, width, height) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_fillRect(lib, ctx, x, y, width, height) {
     ctx.fillRect(x, y, width, height);
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawRoundRect(lib, ctx, x, y, width, height, arcWidth, arcHeight) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawRoundRect(lib, ctx, x, y, width, height, arcWidth, arcHeight) {
+    if (width <= 0 || height <= 0) return;
     roundRectPath(ctx, x+0.5, y+0.5, width, height, arcWidth, arcHeight);
     ctx.stroke();
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_fillRoundRect(lib, ctx, x, y, width, height, arcWidth, arcHeight) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_fillRoundRect(lib, ctx, x, y, width, height, arcWidth, arcHeight) {
+    if (width <= 0 || height <= 0) return;
     roundRectPath(ctx, x, y, width, height, arcWidth, arcHeight);
     ctx.fill();
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawLine(lib, ctx, x1, y1, x2, y2) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawLine(lib, ctx, x1, y1, x2, y2) {
     // we at least try to be sharp..
     if (y1 === y2) {
       y1 = y1 + 0.5;
@@ -438,7 +497,8 @@ const CanvasGraphics = ({
     ctx.stroke();
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawPolygon(lib, ctx, x, y, n) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawPolygon(lib, ctx, x, y, n) {
+    if (n <= 0) return;
     ctx.beginPath();
     ctx.moveTo(x[0]+0.5, y[0]+0.5);
     for (let t=1;t<n;t++) {
@@ -448,7 +508,8 @@ const CanvasGraphics = ({
     ctx.stroke();
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_fillPolygon(lib, ctx, x, y, n, useSharpFillHack) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_fillPolygon(lib, ctx, x, y, n, useSharpFillHack) {
+    if (n <= 0) return;
     ctx.beginPath();
     ctx.moveTo(x[0], y[0]);
     for (let t=1;t<n;t++) {
@@ -458,22 +519,18 @@ const CanvasGraphics = ({
     ctx.fill();
 
     if (useSharpFillHack) {
-      // canvas has no API to disable antialiasing but some games draw polygons
-      // using multiple calls to fillTriangle.. to make it consistent, we apply
-      // additional 3 fills (this currently only works for opaque triangles)
-
-      // strokes would need changing lineJoin, could be slower
       ctx.fill();
       ctx.fill();
       ctx.fill();
     }
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawText(lib, ctx, text, x, y) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawText(lib, ctx, text, x, y) {
     ctx.fillText(text, x, y);
   },
 
-  async Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2(lib, ctx, source, sx, sy, dx, dy, width, height, flipY, withAlpha) {
+  Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2(lib, ctx, source, sx, sy, dx, dy, width, height, flipY, withAlpha) {
+    if (!source || width <= 0 || height <= 0) return;
     if (!withAlpha) {
       if (ctx._colorKey !== -16777216) {
         const prevFill = ctx.fillStyle;
@@ -518,7 +575,7 @@ const CanvasGraphics = ({
 export default {
   ...CanvasImage,
   ...CanvasGraphics,
-  async Java_pl_zb3_freej2me_bridge_graphics_Utils_getCanvasFromCtx(lib, ctx) {
+  Java_pl_zb3_freej2me_bridge_graphics_Utils_getCanvasFromCtx(lib, ctx) {
     return ctx.canvas;
   },
 }

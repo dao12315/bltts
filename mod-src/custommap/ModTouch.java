@@ -197,18 +197,18 @@ public final class ModTouch {
 
         int dx = x - downX;
         int dy = y - downY;
-        if (!dragged && (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= 8) {
+        if (!dragged && (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) <= 4) {
             return;
         }
         dragged = true;
 
         if (g.modGet(0) == 28 && g.mb_v == 1) {
-            // Smooth 1.35x responsive 1-finger map camera pan (applied safely on game thread in ModFps)
+            // Direct 1.1x fingertip-locked map camera pan (applied safely on game thread in ModFps)
             draggingPan = true;
             int maxI = Math.max(0, g.c - Math.max(1, g.mb_O - 2));
             int maxK = Math.max(0, g.d - Math.max(1, g.mb_P - 1));
-            int panX = -(dx * 27) / 20;
-            int panY = -(dy * 27) / 20;
+            int panX = -(dx * 11) / 10;
+            int panY = -(dy * 11) / 10;
             targetCamPxX = clamp(downCamPxX + panX, 0, maxI * 22);
             targetCamPxY = clamp(downCamPxY + panY, 0, maxK * 16);
             panDirty = true;

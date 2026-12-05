@@ -11,37 +11,26 @@ export function resolveScreenSize(
   if (mode === '240x320') return { width: 240, height: 320 };
   if (mode === '320x240') return { width: 320, height: 240 };
 
-  const winW = Math.max(240, window.innerWidth || 1280);
-  const winH = Math.max(240, window.innerHeight || 720);
-  const isPortraitWin = winH > winW;
+  const availW = Math.max(180, containerW && containerW >= 180 ? containerW : window.innerWidth || 1280);
+  const availH = Math.max(180, containerH && containerH >= 180 ? containerH : window.innerHeight || 720);
 
-  let targetW: number;
-  let targetH: number;
-  if (!isPortraitWin && containerW && containerH && containerW >= 240 && containerH >= 200) {
-    targetW = containerW;
-    targetH = containerH;
-  } else {
-    // Portrait shell uses modern phone landscape proportions for the top game screen
-    const scrW = window.screen?.width || winW;
-    const scrH = window.screen?.height || winH;
-    const scrLong = Math.max(scrW, scrH, winW, winH);
-    const scrShort = Math.max(240, Math.min(scrW, scrH));
-    const devRatio = Math.max(16 / 9, Math.min(2.16, scrLong / scrShort));
-    targetH = Math.min(winW, winH);
-    targetW = Math.round(targetH * devRatio);
+  // Full-screen Portrait mode: match exact vertical viewport aspect ratio
+  if (availH > availW * 1.05) {
+    const invAspect = Math.max(1.15, Math.min(2.25, availH / availW));
+    const width = qualityMode === 'hd' ? 286 : 264;
+    const height = Math.max(320, Math.min(544, Math.round((width * invAspect) / 2) * 2));
+    return { width, height };
   }
 
-  const longSide = Math.max(targetW, targetH);
-  const shortSide = Math.min(targetW, targetH);
-  // Enforce landscape (width > height) matching modern phone & widescreen aspect ratios
-  const aspect = Math.max(1.55, Math.min(2.25, longSide / shortSide));
+  // Full-screen Landscape / Desktop mode: match exact horizontal viewport aspect ratio
+  const aspect = Math.max(1.15, Math.min(2.45, availW / availH));
 
   if (qualityMode === 'smooth') {
     const isCoarse = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
-    const maxLogicalH = isCoarse || isPortraitWin ? 320 : 352;
-    const maxLogicalW = isCoarse || isPortraitWin ? 608 : 672;
-    let height = isCoarse || isPortraitWin ? 320 : Math.min(maxLogicalH, Math.max(320, Math.round((320 + Math.max(0, shortSide - 540) * 0.1) / 2) * 2));
-    let width = Math.round((height * aspect) / 2) * 2;
+    const maxLogicalH = isCoarse ? 320 : 336;
+    const maxLogicalW = 704;
+    let height = isCoarse ? 320 : Math.min(maxLogicalH, Math.max(320, Math.round((320 + Math.max(0, availH - 540) * 0.08) / 2) * 2));
+    let width = Math.max(240, Math.round((height * aspect) / 2) * 2);
     if (width > maxLogicalW) {
       width = maxLogicalW;
       height = Math.max(320, Math.round(width / aspect / 2) * 2);
@@ -49,13 +38,12 @@ export function resolveScreenSize(
     return { width, height };
   }
 
-  // Higher display/viewport resolution -> larger logical canvas -> wider visible map FOV
   const dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
-  const effShort = shortSide * (dpr > 1 ? 1 + (dpr - 1) * 0.25 : 1);
-  const rawH = Math.round(320 + Math.max(0, effShort - 360) * 0.16);
+  const effShort = availH * (dpr > 1 ? 1 + (dpr - 1) * 0.2 : 1);
+  const rawH = Math.round(320 + Math.max(0, effShort - 360) * 0.14);
   const maxLogicalH = aspect > 2.0 ? 384 : 416;
   let height = Math.max(320, Math.min(maxLogicalH, Math.round(rawH / 2) * 2));
-  let width = Math.round((height * aspect) / 2) * 2;
+  let width = Math.max(240, Math.round((height * aspect) / 2) * 2);
   const maxLogicalW = 800;
   if (width > maxLogicalW) {
     width = maxLogicalW;
@@ -288,11 +276,12 @@ export class J2meRuntime {
               }
             }
           },
-          Java_pl_zb3_freej2me_bridge_shell_Shell_getScreenCtx: async () => screenCtx,
+          Java_pl_zb3_freej2me_bridge_shell_Shell_getScreenCtx: () => screenCtx,
           Java_pl_zb3_freej2me_bridge_shell_Shell_setCanvasSize: async (_lib: any, width: number, height: number) => {
             screenCtx.canvas.width = width;
             screenCtx.canvas.height = height;
             screenCtx.imageSmoothingEnabled = false;
+            (screenCtx as unknown as { _stateInited?: boolean })._stateInited = false;
             onCanvasSize(width, height);
             const resolvedAppId = this.appId || (await readFirstAppIdFromVfs());
             if (resolvedAppId) this.appId = resolvedAppId;
@@ -334,11 +323,11 @@ export class J2meRuntime {
           Java_pl_zb3_freej2me_bridge_shell_Shell_exit: async () => {
             location.reload();
           },
-          Java_pl_zb3_freej2me_bridge_shell_Shell_sthop: async () => { },
-          Java_pl_zb3_freej2me_bridge_shell_Shell_say: async (_lib: any, msg: string) => {
+          Java_pl_zb3_freej2me_bridge_shell_Shell_sthop: () => { },
+          Java_pl_zb3_freej2me_bridge_shell_Shell_say: (_lib: any, msg: string) => {
             console.log('[FreeJ2ME]', msg);
           },
-          Java_pl_zb3_freej2me_bridge_shell_Shell_sayObject: async (_lib: any, label: string, obj: unknown) => {
+          Java_pl_zb3_freej2me_bridge_shell_Shell_sayObject: (_lib: any, label: string, obj: unknown) => {
             console.log('[FreeJ2ME]', label, obj);
           },
         },
