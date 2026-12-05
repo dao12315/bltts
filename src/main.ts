@@ -45,14 +45,14 @@ function loadQualityMode(): QualityMode {
   return val === 'hd' ? 'hd' : 'smooth';
 }
 
-function loadSpeedPercent(): 100 | 150 | 200 | 300 {
+function loadSpeedPercent(): 100 | 150 | 200 {
   const val = Number(localStorage.getItem(SPEED_STORAGE_KEY));
-  if (val === 150 || val === 200 || val === 300) return val;
+  if (val === 150 || val === 200) return val;
   return 100;
 }
 
-function speedLabel(pct: 100 | 150 | 200 | 300): string {
-  return pct === 150 ? '⚡ 1.5×' : pct === 200 ? '⚡ 2×' : pct === 300 ? '⚡ 3×' : '⚡ 1×';
+function speedLabel(pct: 100 | 150 | 200): string {
+  return pct === 150 ? '⚡ 1.5×' : pct === 200 ? '⚡ 2×' : '⚡ 1×';
 }
 
 function loadBool(key: string, fallback: boolean): boolean {
@@ -70,7 +70,7 @@ function loadOpacity(): number {
 const appRoot = document.getElementById('app')!;
 let screenRatio: ScreenRatioMode = loadScreenRatio();
 let qualityMode: QualityMode = loadQualityMode();
-let speedPercent: 100 | 150 | 200 | 300 = loadSpeedPercent();
+let speedPercent: 100 | 150 | 200 = loadSpeedPercent();
 let muted = loadBool(MUTE_STORAGE_KEY, false);
 let touchToKey = loadBool(TOUCH_KEY_STORAGE_KEY, false);
 let showNumpad = loadBool(NUMPAD_STORAGE_KEY, false);
@@ -93,7 +93,7 @@ appRoot.innerHTML = `
     </div>
 
     <div class="toolbar-actions">
-      <button type="button" class="tb-btn pill ${speedPercent > 100 ? 'active' : ''}" id="btn-speed" title="Đổi tốc độ game (1× / 1.5× / 2× / 3×)">${speedLabel(speedPercent)}</button>
+      <button type="button" class="tb-btn pill ${speedPercent > 100 ? 'active' : ''}" id="btn-speed" title="Đổi tốc độ game (1× / 1.5× / 2×)">${speedLabel(speedPercent)}</button>
       <button type="button" class="tb-btn pill desktop-only" id="btn-mod-quick" title="Hướng dẫn phím Mod">⚡ Mod</button>
       <button type="button" class="tb-btn pill ${muted ? 'active' : ''}" id="btn-mute" aria-label="Âm thanh">
         ${muted ? '🔇' : '🔊'}
@@ -252,16 +252,6 @@ function fitCanvasToBezel(): void {
   const availW = canvasHolder.clientWidth;
   const availH = canvasHolder.clientHeight;
   if (availW <= 0 || availH <= 0) return;
-
-  if (screenRatio === 'auto') {
-    const canvasAspect = cw / ch;
-    const viewAspect = availW / availH;
-    if ((canvasAspect >= 1) === (viewAspect >= 1) && Math.abs(viewAspect - canvasAspect) / canvasAspect < 0.14) {
-      canvas.style.width = `${availW}px`;
-      canvas.style.height = `${availH}px`;
-      return;
-    }
-  }
 
   const scale = Math.min(availW / cw, availH / ch);
   canvas.style.width = `${Math.max(1, Math.floor(cw * scale))}px`;
@@ -708,16 +698,12 @@ window.addEventListener('blur', () => {
 
 // Topbar quick controls
 speedBtn.addEventListener('click', () => {
-  speedPercent = speedPercent === 100 ? 150 : speedPercent === 150 ? 200 : speedPercent === 200 ? 300 : 100;
+  speedPercent = speedPercent === 100 ? 150 : speedPercent === 150 ? 200 : 100;
   localStorage.setItem(SPEED_STORAGE_KEY, String(speedPercent));
   speedBtn.textContent = speedLabel(speedPercent);
   speedBtn.classList.toggle('active', speedPercent > 100);
   runtime.queuePointer('pointerpressed', -102, speedPercent);
-  showToast(
-    `Tốc độ game: ${
-      speedPercent === 100 ? '1× (Chuẩn)' : speedPercent === 150 ? '1.5× (Nhanh mượt)' : speedPercent === 200 ? '2× (Siêu tốc)' : '3× (Tối đa)'
-    }`
-  );
+  showToast(`Tốc độ game: ${speedPercent === 100 ? '1× (Chuẩn)' : speedPercent === 150 ? '1.5× (Nhanh mượt)' : '2× (Siêu tốc)'}`);
 });
 
 muteBtn.addEventListener('click', () => {
@@ -730,7 +716,6 @@ padsBtn?.addEventListener('click', () => {
   localStorage.setItem(DESKTOP_PADS_STORAGE_KEY, String(showDesktopPads));
   padsBtn.classList.toggle('active', showDesktopPads);
   handheldShell.classList.toggle('desktop-no-pads', !showDesktopPads);
-  appRoot.classList.toggle('desktop-pads-open', showDesktopPads);
   setTimeout(fitCanvasToBezel, 40);
 });
 
@@ -744,14 +729,9 @@ numpadBtn.addEventListener('click', () => {
     localStorage.setItem(DESKTOP_PADS_STORAGE_KEY, 'true');
     padsBtn?.classList.add('active');
     handheldShell.classList.remove('desktop-no-pads');
-    appRoot.classList.add('desktop-pads-open');
   }
   setTimeout(fitCanvasToBezel, 40);
 });
-
-if (showDesktopPads) {
-  appRoot.classList.add('desktop-pads-open');
-}
 
 document.getElementById('btn-settings')!.addEventListener('click', () => settingsModal.open());
 document.getElementById('btn-mod-quick')?.addEventListener('click', () => guideModal.open());
@@ -759,8 +739,7 @@ document.getElementById('btn-fullscreen')?.addEventListener('click', async () =>
   try {
     if (!document.fullscreenElement) {
       await document.documentElement.requestFullscreen();
-      const targetOrientation = canvas.height > canvas.width ? 'portrait' : 'landscape';
-      await (screen.orientation as { lock?: (o: string) => Promise<void> })?.lock?.(targetOrientation)?.catch(() => {});
+      await (screen.orientation as { lock?: (o: string) => Promise<void> })?.lock?.('landscape')?.catch(() => {});
     } else {
       await document.exitFullscreen();
     }

@@ -14,10 +14,10 @@ function getId(obj) {
   }
 
 export default {
-    Java_pl_zb3_freej2me_bridge_JSReference_getWeakObjectId(lib, obj) {
+    async Java_pl_zb3_freej2me_bridge_JSReference_getWeakObjectId(lib, obj) {
         return getId(obj);
     },
-    Java_pl_zb3_freej2me_bridge_JSReference_checkReferenceEquality(lib, obj, obj2) {
+    async Java_pl_zb3_freej2me_bridge_JSReference_checkReferenceEquality(lib, obj, obj2) {
         return obj === obj2;
     },
 }

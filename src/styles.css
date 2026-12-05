@@ -46,13 +46,16 @@ body {
 #app {
   display: flex;
   flex-direction: column;
-  width: 100vw;
+  width: 100%;
   height: 100dvh;
   overflow: hidden;
-  background: #000;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
-/* Minimalist Topbar (floating pill by default in full-screen mode) */
+/* Minimalist Topbar */
 .topbar {
   display: flex;
   align-items: center;
@@ -62,7 +65,7 @@ body {
   background: rgba(13, 17, 25, 0.94);
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
-  z-index: 30;
+  z-index: 20;
 }
 
 .brand {
@@ -203,54 +206,13 @@ body {
 }
 
 @media (min-width: 921px) {
-  #app:not(.desktop-pads-open) .topbar {
-    position: fixed;
-    top: 8px;
-    right: 10px;
-    left: auto;
-    width: auto;
-    padding: 4px 6px;
-    border-radius: 999px;
-    background: rgba(12, 16, 24, 0.68);
-    backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-  }
-
-  #app:not(.desktop-pads-open) .brand {
-    display: none;
-  }
-
-  #app:not(.desktop-pads-open) .stage-wrapper {
-    padding: 0;
-    width: 100vw;
-    height: 100dvh;
-  }
-
   .handheld-shell.desktop-no-pads {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'screen';
     max-width: none;
-    width: 100vw;
-    height: 100dvh;
-    padding: 0;
+    padding: 4px;
     gap: 0;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    background: #000;
-  }
-
-  .handheld-shell.desktop-no-pads > .screen-bezel {
-    padding: 0;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    background: #000;
-  }
-
-  .handheld-shell.desktop-no-pads #j2me-display {
-    border-radius: 0;
-    box-shadow: none;
+    border-radius: 14px;
   }
 
   .handheld-shell.desktop-no-pads > .pad-left,
@@ -678,11 +640,10 @@ body {
   border-radius: 14px;
 }
 
-/* Mobile Portrait & Compact (true edge-to-edge full-screen, no D-pad/keypad!) */
+/* Mobile Portrait (full-screen touch experience, no D-pad/keypad!) */
 @media (max-width: 920px) {
   .desktop-only,
   .desktop-only-grid,
-  .brand,
   #btn-toggle-numpad,
   .pad-left,
   .pad-right {
@@ -694,59 +655,31 @@ body {
   }
 
   .topbar {
-    position: fixed;
-    top: max(6px, env(safe-area-inset-top));
-    right: max(8px, env(safe-area-inset-right));
-    left: auto;
-    width: auto;
-    padding: 4px 6px;
-    border-radius: 999px;
-    background: rgba(12, 16, 24, 0.76);
-    backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    z-index: 30;
-  }
-
-  .tb-btn {
-    padding: 5px 8px;
-    font-size: 0.75rem;
+    padding: 5px 10px;
   }
 
   .stage-wrapper {
-    padding: 0;
-    width: 100vw;
-    height: 100dvh;
+    padding: 4px 6px 6px;
   }
 
   .handheld-shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: 'screen';
-    width: 100vw;
-    height: 100dvh;
-    padding: 0;
+    width: 100%;
+    height: 100%;
+    padding: 4px;
     gap: 0;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    background: #000;
+    border-radius: 14px;
   }
 
   .screen-bezel {
-    padding: 0;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    background: #000;
+    padding: 2px;
+    border-radius: 12px;
     width: 100%;
     height: 100%;
     aspect-ratio: auto;
     max-height: none;
-  }
-
-  #j2me-display {
-    border-radius: 0;
-    box-shadow: none;
   }
 
   .pad-cluster {
@@ -799,12 +732,6 @@ body {
   .vkey-ok-big,
   .vkey-ok-center {
     border-radius: 50%;
-  }
-}
-
-@media (max-width: 600px) and (orientation: portrait) {
-  .topbar {
-    top: calc(max(4px, env(safe-area-inset-top)) + 24px);
   }
 }
 
