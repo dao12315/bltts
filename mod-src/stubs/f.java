@@ -19,7 +19,8 @@ public class f {
     short b;
     short c;
     short d;
-    int A;
+    /** f.A:Z requests a full terrain redraw in f.n(). */
+    boolean A;
     int bb;
     int mb_ax;
     int mb_I;

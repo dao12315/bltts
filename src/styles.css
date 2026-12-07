@@ -873,7 +873,7 @@ body {
   align-items: center;
   justify-content: center;
   padding: 14px;
-  z-index: 50;
+  z-index: 90;
 }
 
 .modal-backdrop.hidden {
@@ -1112,4 +1112,423 @@ body {
   font-size: 0.72rem;
   color: var(--text-muted);
   line-height: 1.35;
+}
+
+/* Full-screen touch controls: keep the game canvas large while exposing real key equivalents. */
+@media (hover: none) and (pointer: coarse), (max-width: 920px) {
+  .pad-left,
+  .pad-right {
+    display: flex !important;
+    position: absolute;
+    z-index: 24;
+    bottom: calc(48px + max(8px, env(safe-area-inset-bottom)));
+    gap: 5px;
+    pointer-events: none;
+    filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.58));
+  }
+
+  .pad-left {
+    left: max(8px, env(safe-area-inset-left));
+  }
+
+  .pad-right {
+    right: max(8px, env(safe-area-inset-right));
+  }
+
+  .pad-left .vkey,
+  .pad-right .vkey {
+    pointer-events: auto;
+    background: rgba(20, 27, 39, 0.62);
+    border-color: rgba(255, 255, 255, 0.25);
+    backdrop-filter: blur(4px);
+  }
+
+  .softkeys-row {
+    grid-template-columns: 1fr 1fr;
+    width: clamp(94px, 27vw, 130px);
+    gap: 5px;
+  }
+
+  .dpad-grid {
+    grid-template-columns: repeat(3, clamp(34px, 9vw, 48px));
+    grid-template-rows: repeat(3, clamp(32px, 8.5vw, 44px));
+    gap: 4px;
+  }
+
+  .vkey-soft {
+    height: clamp(30px, 7vw, 36px);
+  }
+
+  .action-compact-pad {
+    gap: 6px;
+  }
+
+  .compact-top-row {
+    display: flex;
+  }
+
+  .compact-top-row .vkey-soft,
+  .compact-sub-row {
+    width: clamp(78px, 22vw, 106px);
+  }
+
+  .vkey-ok-big {
+    width: clamp(62px, 17vw, 82px);
+    height: clamp(62px, 17vw, 82px);
+  }
+
+  .vkey-mini {
+    height: 32px;
+  }
+
+  .touch-options-drawer:not(.hidden) {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    align-items: stretch;
+    max-height: min(70%, 310px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 44px);
+  }
+
+  .touch-key-group {
+    display: grid;
+    gap: 4px;
+    align-content: center;
+    padding: 2px;
+  }
+
+  .touch-softkeys {
+    grid-template-columns: 1fr;
+  }
+
+  .touch-directions {
+    grid-template-columns: repeat(2, 38px);
+    grid-template-rows: repeat(2, 38px);
+  }
+
+  .touch-number-keys {
+    grid-template-columns: repeat(3, 38px);
+    grid-template-rows: repeat(4, 38px);
+  }
+
+  .touch-key-group .tad-btn {
+    min-width: 38px;
+    min-height: 36px;
+    padding: 4px;
+    font-size: 0.8rem;
+    border-radius: 10px;
+  }
+
+  :fullscreen .pad-left,
+  :fullscreen .pad-right {
+    display: flex !important;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .pad-left,
+  .pad-right {
+    bottom: calc(46px + max(4px, env(safe-area-inset-bottom)));
+  }
+
+  .pad-left .softkeys-row,
+  .compact-top-row {
+    display: none;
+  }
+
+  .dpad-grid {
+    grid-template-columns: repeat(3, clamp(32px, 8vw, 42px));
+    grid-template-rows: repeat(3, clamp(29px, 7.2vh, 38px));
+    gap: 3px;
+  }
+
+  .vkey-ok-big {
+    width: clamp(56px, 11vh, 68px);
+    height: clamp(56px, 11vh, 68px);
+  }
+}
+
+/* Welcome menu shown before the Java runtime starts. */
+.launcher-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: max(22px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  background:
+    radial-gradient(ellipse at 50% 22%, rgba(121, 84, 33, 0.28), transparent 48%),
+    radial-gradient(ellipse at 50% 100%, rgba(40, 75, 61, 0.22), transparent 48%),
+    linear-gradient(145deg, #080b10 3%, #111925 52%, #090d12 100%);
+}
+
+.launcher-screen::before,
+.launcher-screen::after {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+}
+
+.launcher-screen::before {
+  inset: 14px;
+  border: 1px solid rgba(228, 184, 103, 0.16);
+  border-radius: 24px;
+}
+
+.launcher-screen::after {
+  width: min(74vw, 500px);
+  aspect-ratio: 1;
+  top: -48%;
+  border-radius: 50%;
+  border: 1px solid rgba(226, 176, 91, 0.1);
+  box-shadow: 0 0 0 26px rgba(226, 176, 91, 0.025), 0 0 0 54px rgba(226, 176, 91, 0.02);
+}
+
+.launcher-screen.hidden {
+  display: none;
+}
+
+.launcher-card {
+  position: relative;
+  z-index: 1;
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: clamp(24px, 6vh, 48px) clamp(22px, 7vw, 48px) 24px;
+  text-align: center;
+  background: linear-gradient(155deg, rgba(25, 32, 43, 0.91), rgba(12, 16, 23, 0.94));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 26px;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.52), inset 0 1px rgba(255, 255, 255, 0.055);
+  backdrop-filter: blur(14px);
+}
+
+.launcher-emblem {
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 66px;
+  margin: 0 auto 16px;
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  border-radius: 21px;
+  background: radial-gradient(circle at 50% 20%, rgba(245, 158, 11, 0.2), rgba(245, 158, 11, 0.04));
+  font-size: 2rem;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+}
+
+.launcher-eyebrow {
+  margin: 0 0 10px;
+  color: #d6a94f;
+  font-size: 0.69rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+
+.launcher-card h1 {
+  margin: 0;
+  color: #f4ead5;
+  font-size: clamp(2rem, 8vw, 3rem);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+  text-shadow: 0 6px 28px rgba(245, 158, 11, 0.1);
+}
+
+.launcher-card h1 span {
+  color: #f4b84b;
+}
+
+.launcher-caption {
+  margin: 14px auto 24px;
+  max-width: 300px;
+  color: #aab5c4;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.launcher-actions {
+  display: grid;
+  gap: 12px;
+}
+
+.launcher-start,
+.launcher-option,
+.launcher-about-done {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.launcher-start {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 54px;
+  border: 1px solid rgba(255, 214, 123, 0.6);
+  border-radius: 14px;
+  color: #201605;
+  background: linear-gradient(135deg, #ffd16b, #e99b26);
+  box-shadow: 0 10px 28px rgba(223, 145, 34, 0.23), inset 0 1px rgba(255, 255, 255, 0.42);
+  font-weight: 850;
+  font-size: 1rem;
+}
+
+.launcher-start:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.launcher-secondary-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.launcher-option {
+  min-height: 42px;
+  padding: 7px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 11px;
+  color: #dce3ed;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 0.73rem;
+  font-weight: 650;
+}
+
+.launcher-option:active,
+.launcher-option:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.launcher-hint {
+  margin: 20px 0 0;
+  color: #78869a;
+  font-size: 0.7rem;
+}
+
+.launcher-about {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(5, 8, 12, 0.76);
+  backdrop-filter: blur(8px);
+}
+
+.launcher-about.hidden {
+  display: none;
+}
+
+.launcher-about-card {
+  position: relative;
+  width: min(390px, 100%);
+  padding: 28px 24px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 20px;
+  background: #171e29;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.6);
+  color: #d8e0ea;
+  line-height: 1.6;
+}
+
+.launcher-about-card h2 {
+  margin: 0 0 12px;
+  color: #f4c466;
+  font-size: 1.3rem;
+}
+
+.launcher-about-card p:not(.launcher-eyebrow) {
+  color: #aeb9c8;
+  font-size: 0.83rem;
+}
+
+.launcher-about-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  color: #e5eaf1;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 1rem;
+}
+
+.launcher-about-done {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 11px;
+  color: #f9ca72;
+  background: rgba(245, 158, 11, 0.1);
+  font-weight: 700;
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .launcher-screen {
+    padding-top: max(14px, env(safe-area-inset-top));
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+
+  .launcher-card {
+    width: min(580px, 92vw);
+    display: grid;
+    grid-template-columns: 70px 1fr;
+    column-gap: 18px;
+    align-items: center;
+    padding: 18px 24px;
+    text-align: left;
+  }
+
+  .launcher-emblem {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    margin: 0;
+  }
+
+  .launcher-eyebrow,
+  .launcher-card h1,
+  .launcher-caption,
+  .launcher-actions,
+  .launcher-hint {
+    grid-column: 2;
+  }
+
+  .launcher-eyebrow {
+    margin-bottom: 4px;
+  }
+
+  .launcher-card h1 {
+    font-size: clamp(1.55rem, 5vh, 2.15rem);
+  }
+
+  .launcher-caption {
+    margin: 5px 0 10px;
+    font-size: 0.76rem;
+  }
+
+  .launcher-actions {
+    grid-template-columns: minmax(130px, 0.9fr) minmax(220px, 1.4fr);
+    gap: 8px;
+  }
+
+  .launcher-start {
+    min-height: 44px;
+  }
+
+  .launcher-option {
+    min-height: 38px;
+    font-size: 0.68rem;
+  }
+
+  .launcher-hint {
+    margin: 9px 0 0;
+  }
 }

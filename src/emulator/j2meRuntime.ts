@@ -294,8 +294,6 @@ export class J2meRuntime {
             screenCtx.canvas.height = height;
             screenCtx.imageSmoothingEnabled = false;
             onCanvasSize(width, height);
-            const resolvedAppId = this.appId || (await readFirstAppIdFromVfs());
-            if (resolvedAppId) this.appId = resolvedAppId;
             onStatus({
               phase: 'running',
               message: `Đang chạy (${width}×${height})`,
@@ -353,10 +351,9 @@ export class J2meRuntime {
       const cleanBase = baseHref.replace(/\/$/, '');
       const cheerpjWebRoot = `/app${cleanBase}`;
 
-      const [lib, pending, existingAppId] = await Promise.all([
+      const [lib, pending] = await Promise.all([
         window.cheerpjRunLibrary(`${cheerpjWebRoot}/runtime/freej2me-web.jar`),
         consumePendingImport(),
-        readFirstAppIdFromVfs(),
       ]);
 
       const FreeJ2ME = await lib.org.recompile.freej2me.FreeJ2ME;
@@ -366,82 +363,55 @@ export class J2meRuntime {
       const widthStr = String(resolved.width);
       const heightStr = String(resolved.height);
 
-      // Fast path: if no pending import and resolved size is default 240x320, let Java handle init in 1 single call!
-      let launchArgs: string[];
-
-      if (!pending && widthStr === '240' && heightStr === '320' && !existingAppId) {
-        launchArgs = ['jar', `${cheerpjWebRoot}/bolac109.jar`];
-      } else {
-        const launcherUtil = await lib.pl.zb3.freej2me.launcher.LauncherUtil;
-
-        if (pending) {
-          if (pending.kind === 'zip') {
-            await launcherUtil.importData(new Int8Array(pending.bytes));
-          } else if (pending.kind === 'json') {
-            const Files = await lib.java.nio.file.Files;
-            const Paths = await lib.java.nio.file.Paths;
-            const FileCls = await lib.java.io.File;
-            const targetAppId = pending.bundle.appId;
-            const rmsPathStr = `/files/${targetAppId}/rms`;
-            if (pending.replaceAll) {
-              try {
-                const rmsDirFile = await new FileCls(rmsPathStr);
-                const list = await rmsDirFile.listFiles();
-                if (list) {
-                  const len: number = list.length;
-                  for (let i = 0; i < len; i++) {
-                    const entry = list[i];
-                    if (entry) await entry.delete();
-                  }
+      const launcherUtil = await lib.pl.zb3.freej2me.launcher.LauncherUtil;
+      if (pending) {
+        if (pending.kind === 'zip') {
+          await launcherUtil.importData(new Int8Array(pending.bytes));
+        } else if (pending.kind === 'json') {
+          const Files = await lib.java.nio.file.Files;
+          const Paths = await lib.java.nio.file.Paths;
+          const FileCls = await lib.java.io.File;
+          const targetAppId = pending.bundle.appId;
+          const rmsPathStr = `/files/${targetAppId}/rms`;
+          if (pending.replaceAll) {
+            try {
+              const rmsDirFile = await new FileCls(rmsPathStr);
+              const list = await rmsDirFile.listFiles();
+              if (list) {
+                const len: number = list.length;
+                for (let i = 0; i < len; i++) {
+                  const entry = list[i];
+                  if (entry) await entry.delete();
                 }
-              } catch {
-                // Ignore cleanup failure if dir doesn't exist yet
               }
-            }
-            const rmsDir = await Paths.get(rmsPathStr);
-            await Files.createDirectories(rmsDir);
-            for (const [name, b64] of Object.entries(pending.bundle.records)) {
-              if (!name || name.includes('/') || name.includes('..')) continue;
-              const bytes = base64ToUint8(b64);
-              const path = await Paths.get(`${rmsPathStr}/${name}`);
-              await Files.write(path, new Int8Array(bytes.buffer));
+            } catch {
+              // Ignore cleanup failure if dir doesn't exist yet
             }
           }
+          const rmsDir = await Paths.get(rmsPathStr);
+          await Files.createDirectories(rmsDir);
+          for (const [name, b64] of Object.entries(pending.bundle.records)) {
+            if (!name || name.includes('/') || name.includes('..')) continue;
+            const bytes = base64ToUint8(b64);
+            const path = await Paths.get(`${rmsPathStr}/${name}`);
+            await Files.write(path, new Int8Array(bytes.buffer));
+          }
         }
+      }
 
-        let resolvedAppId = existingAppId;
-        if (!resolvedAppId) {
-          const FileCls = await lib.java.io.File;
-          const MIDletLoader = await lib.org.recompile.mobile.MIDletLoader;
-          const jarFile = await new FileCls(`${cheerpjWebRoot}/bolac109.jar`);
-          const loader = await MIDletLoader.getMIDletLoader(jarFile);
-          await launcherUtil.ensureAppId(loader, 'bolac109.jar');
-          const fetchedId: string = await loader.getAppId();
-          resolvedAppId = fetchedId;
-          await launcherUtil.initApp(jarFile, loader, null, null, null);
-        }
-        const appId = resolvedAppId as string;
-        this.appId = appId;
+      const appId = await prepareGameJar(lib, launcherUtil, `${cheerpjWebRoot}/bolac109.jar`);
+      this.appId = appId;
 
-        // 'app' mode runs the copy installed in the VFS on first launch, so a redeployed jar would never be
-        // picked up. Refresh that copy when the served jar differs (saves and config live elsewhere and are kept).
-        if (existingAppId) {
-          await refreshInstalledJar(lib, appId, `${cleanBase}/bolac109.jar`);
-        }
-
-        // Apply resolved width/height config (auto-scales FOV on high-res screens)
-        const currentConf = await readConfigWidthHeight(appId);
-        if (!currentConf || currentConf.width !== widthStr || currentConf.height !== heightStr) {
-          const HashMap = await lib.java.util.HashMap;
-          const settingsMap = await new HashMap();
-          await settingsMap.put('width', widthStr);
-          await settingsMap.put('height', heightStr);
-          await settingsMap.put('sound', 'on');
-          await settingsMap.put('phone', 'Nokia');
-          await launcherUtil.saveApp(appId, settingsMap, null, null);
-        }
-
-        launchArgs = ['app', appId];
+      // Apply resolved width/height config (auto-scales FOV on high-res screens)
+      const currentConf = await readConfigWidthHeight(appId);
+      if (!currentConf || currentConf.width !== widthStr || currentConf.height !== heightStr) {
+        const HashMap = await lib.java.util.HashMap;
+        const settingsMap = await new HashMap();
+        await settingsMap.put('width', widthStr);
+        await settingsMap.put('height', heightStr);
+        await settingsMap.put('sound', 'on');
+        await settingsMap.put('phone', 'Nokia');
+        await launcherUtil.saveApp(appId, settingsMap, null, null);
       }
 
       this.options.onStatus({
@@ -450,7 +420,7 @@ export class J2meRuntime {
         progress: 94,
       });
 
-      FreeJ2ME.main(launchArgs).catch((err: any) => {
+      FreeJ2ME.main(['app', appId]).catch((err: any) => {
         console.error('FreeJ2ME runtime error:', err);
         this.options.onStatus({
           phase: 'error',
@@ -460,10 +430,6 @@ export class J2meRuntime {
       });
 
       setTimeout(async () => {
-        if (!this.appId) {
-          this.appId = (await readFirstAppIdFromVfs()) || '';
-        }
-        if (!this.appId) return;
         const recs = await listAndReadRmsRecords(this.appId);
         this.options.onStatus({
           phase: 'running',
@@ -567,47 +533,49 @@ export class J2meRuntime {
   }
 }
 
-async function readFirstAppIdFromVfs(): Promise<string | null> {
-  if (typeof window.cjFileBlob !== 'function') return null;
+async function prepareGameJar(lib: any, launcher: any, sourcePath: string): Promise<string> {
+  const File = await lib.java.io.File;
+  const Files = await lib.java.nio.file.Files;
+  const MIDletLoader = await lib.org.recompile.mobile.MIDletLoader;
+  const source = await new File(sourcePath);
+  const loader = await MIDletLoader.getMIDletLoader(source);
   try {
-    const blob = await window.cjFileBlob('/files/apps.list');
-    if (!blob) return null;
-    const text = (await blob.text()).trim();
-    const first = text.split(/\r?\n/)[0]?.trim();
-    if (!first) return null;
-    const jarBlob = await window.cjFileBlob(`/files/${first}/app.jar`);
-    return jarBlob ? first : null;
-  } catch {
-    return null;
-  }
-}
+    await launcher.ensureAppId(loader, 'bolac109.jar');
+    const appId: string = await loader.getAppId();
+    // Match the relative path that FreeJ2ME opens in "app" mode.
+    const target = await new File(appId, 'app.jar');
+    if (!(await target.isFile())) {
+      await launcher.initApp(source, loader, null, null, null);
+    }
 
-async function refreshInstalledJar(lib: any, appId: string, jarUrl: string): Promise<void> {
-  if (typeof window.cjFileBlob !== 'function') return;
-  try {
-    const res = await fetch(jarUrl, { cache: 'no-cache' });
-    if (!res.ok) return;
-    const served = new Uint8Array(await res.arrayBuffer());
-    const installedBlob = await window.cjFileBlob(`/files/${appId}/app.jar`);
-    const installed = installedBlob ? new Uint8Array(await installedBlob.arrayBuffer()) : null;
-    if (installed && bytesEqual(installed, served)) return;
-    const FileCls = await lib.java.io.File;
-    const launcherUtil = await lib.pl.zb3.freej2me.launcher.LauncherUtil;
-    const target = await new FileCls(`/files/${appId}/app.jar`);
-    await launcherUtil.copyJar(new Int8Array(served.buffer), target);
-    console.info(`[J2ME] Updated installed game jar (${served.byteLength} bytes).`);
-  } catch (err) {
-    // Keep playing the installed copy if the check fails (e.g. offline).
-    console.warn('[J2ME] Could not check for a newer game jar:', err);
-  }
-}
+    const deployed = await Files.readAllBytes(await source.toPath());
+    if (await target.isFile()) {
+      const installed = await Files.readAllBytes(await target.toPath());
+      const MessageDigest = await lib.java.security.MessageDigest;
+      if (await MessageDigest.isEqual(installed, deployed)) return appId;
+    }
 
-function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  for (let i = 0; i < a.byteLength; i++) {
-    if (a[i] !== b[i]) return false;
+    // Stage the complete replacement beside app.jar. Keep RMS and config in their existing directory.
+    const staged = await File.createTempFile('bolac-', '.jar', await target.getParentFile());
+    try {
+      await launcher.copyJar(deployed, staged);
+      const from = await staged.toPath();
+      const to = await target.toPath();
+      const options = await lib.java.nio.file.StandardCopyOption;
+      try {
+        await Files.move(from, to, [options.ATOMIC_MOVE]);
+      } catch (error) {
+        const UnsupportedMove = await lib.java.nio.file.AtomicMoveNotSupportedException;
+        if (!(error instanceof UnsupportedMove)) throw error;
+        await Files.move(from, to, [options.REPLACE_EXISTING]);
+      }
+    } finally {
+      await staged.delete();
+    }
+    return appId;
+  } finally {
+    await loader.close();
   }
-  return true;
 }
 
 async function readConfigWidthHeight(appId: string): Promise<{ width: string; height: string } | null> {

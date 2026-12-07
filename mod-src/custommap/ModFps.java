@@ -18,7 +18,7 @@ public final class ModFps {
 
     public static int adjustedDelay(f game, int baseDelay) {
         owner = game;
-        ModTouch.clampCamera(game);
+        if (game == null || game.mb_v != 1 || game.mb_Q != 28) ModTouch.cancelPan();
         int delay = ModSpeed.adjustedDelay(game, baseDelay);
         int pct = webSpeedPercent;
         if (pct > 100 && game != null && game.modGet(0) == 28 && game.mb_v == 1) {
@@ -35,7 +35,6 @@ public final class ModFps {
     }
 
     public static void waitFrame(int delayMs) {
-        if (delayMs <= 0) return;
         f g = owner;
         if (g == null || g.mb_v != 1 || delayMs <= 16) {
             sleepQuietly(delayMs);
@@ -61,13 +60,12 @@ public final class ModFps {
 
             now = System.currentTimeMillis();
             rem = end - now;
-            if (rem <= 4) break;
-
             if (ModTouch.applyPendingPan(g)) {
                 origAd = 0;
                 origAe = 0;
                 continue;
             }
+            if (rem <= 4) break;
             if (dragging || ModTouch.isDraggingPan()) {
                 continue;
             }

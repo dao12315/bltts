@@ -547,6 +547,7 @@ public class PatchScreen {
         // m(), n()
         cf.patchCode3("m", "()V", 271, 0x11, "320", "h", "()I");
         cf.patchCode3("m", "()V", 291, 0xB6, "f.a:(III)V", "drawSpriteRepeatW", "(Lf;III)V");
+        cf.patchCode3("n", "()V", 1, 0xB4, "f.ag:I", "prepareTerrainScroll", "(Lf;)I");
         cf.patchCode3("n", "()V", 160, 0x11, "264", "bufW", "()I");
         cf.patchCode3("n", "()V", 454, 0x11, "264", "bufW", "()I");
 

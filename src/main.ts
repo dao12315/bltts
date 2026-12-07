@@ -135,23 +135,37 @@ appRoot.innerHTML = `
           <canvas id="j2me-display" width="240" height="320" tabindex="0"></canvas>
         </div>
         <div class="touch-options-drawer hidden" id="touch-options-drawer" aria-label="Tùy chọn thao tác">
-          <button type="button" class="tad-btn" data-action="UP" aria-label="Lên">▲</button>
-          <button type="button" class="tad-btn" data-action="DOWN" aria-label="Xuống">▼</button>
-          <button type="button" class="tad-btn" data-action="LEFT" aria-label="Trái">◀</button>
-          <button type="button" class="tad-btn" data-action="RIGHT" aria-label="Phải">▶</button>
-          <button type="button" class="tad-btn" data-action="NUM_1">⚔️ Tập hợp</button>
-          <button type="button" class="tad-btn" data-action="NUM_3">🛡️ Nhóm</button>
-          <button type="button" class="tad-btn" data-action="NUM_7">📍 Hẹn</button>
-          <button type="button" class="tad-btn" data-action="NUM_9">🏕️ Nhà</button>
-          <button type="button" class="tad-btn" data-action="STAR">⭐ Chọn*</button>
-          <button type="button" class="tad-btn" data-action="NUM_0">✕ Hủy</button>
-          <button type="button" class="tad-btn" data-action="POUND">#</button>
+          <div class="touch-key-group touch-softkeys" aria-label="Phím mềm">
+            <button type="button" class="tad-btn" data-action="SOFT_LEFT">L</button>
+            <button type="button" class="tad-btn" data-action="FIRE">OK</button>
+            <button type="button" class="tad-btn" data-action="SOFT_RIGHT">R</button>
+          </div>
+          <div class="touch-key-group touch-directions" aria-label="Điều hướng">
+            <button type="button" class="tad-btn" data-action="UP" aria-label="Lên">▲</button>
+            <button type="button" class="tad-btn" data-action="LEFT" aria-label="Trái">◀</button>
+            <button type="button" class="tad-btn" data-action="DOWN" aria-label="Xuống">▼</button>
+            <button type="button" class="tad-btn" data-action="RIGHT" aria-label="Phải">▶</button>
+          </div>
+          <div class="touch-key-group touch-number-keys" aria-label="Bàn phím số">
+            <button type="button" class="tad-btn" data-action="NUM_1">1</button>
+            <button type="button" class="tad-btn" data-action="NUM_2">2</button>
+            <button type="button" class="tad-btn" data-action="NUM_3">3</button>
+            <button type="button" class="tad-btn" data-action="NUM_4">4</button>
+            <button type="button" class="tad-btn" data-action="NUM_5">5</button>
+            <button type="button" class="tad-btn" data-action="NUM_6">6</button>
+            <button type="button" class="tad-btn" data-action="NUM_7">7</button>
+            <button type="button" class="tad-btn" data-action="NUM_8">8</button>
+            <button type="button" class="tad-btn" data-action="NUM_9">9</button>
+            <button type="button" class="tad-btn" data-action="STAR">*</button>
+            <button type="button" class="tad-btn" data-action="NUM_0">0</button>
+            <button type="button" class="tad-btn" data-action="POUND">#</button>
+          </div>
         </div>
         <div class="touch-action-dock" id="touch-action-dock">
           <button type="button" class="tad-btn tad-primary" data-action="SOFT_LEFT">🏠 Chọn</button>
           <div class="tad-mid">
             <button type="button" class="tad-btn tad-box" id="btn-box-select" aria-pressed="false">⬚ Khoanh</button>
-            <button type="button" class="tad-btn" id="btn-touch-options" aria-expanded="false">⚡ Tùy chọn</button>
+            <button type="button" class="tad-btn" id="btn-touch-options" aria-expanded="false">123 Phím</button>
             <button type="button" class="tad-btn" data-action="FIRE">✓ OK</button>
           </div>
           <button type="button" class="tad-btn tad-menu" data-action="SOFT_RIGHT">☰ Menu</button>
@@ -206,6 +220,33 @@ appRoot.innerHTML = `
   <div id="keymap-modal" class="modal-backdrop hidden"></div>
   <div id="guide-modal" class="modal-backdrop hidden"></div>
   <div id="toast" class="toast"></div>
+  <section class="launcher-screen" id="launcher-screen" aria-label="Menu chính">
+    <div class="launcher-card">
+      <div class="launcher-emblem" aria-hidden="true">🏕️</div>
+      <p class="launcher-eyebrow">J2ME · PHIÊN BẢN 1.0.9</p>
+      <h1>Bộ Lạc<br /><span>Thời Tiền Sử</span></h1>
+      <p class="launcher-caption">Trình chơi game Java được tối ưu cho điện thoại.</p>
+      <div class="launcher-actions">
+        <button type="button" class="launcher-start" id="btn-start-game">▶ <span>Bắt đầu</span></button>
+        <div class="launcher-secondary-actions">
+          <button type="button" class="launcher-option" id="btn-launcher-sound" aria-pressed="false">🔊 Âm thanh</button>
+          <button type="button" class="launcher-option" id="btn-launcher-about">ⓘ Giới thiệu</button>
+          <button type="button" class="launcher-option" id="btn-launcher-settings">⚙ Cài đặt</button>
+        </div>
+      </div>
+      <p class="launcher-hint">Chạm Bắt đầu để chơi · Hỗ trợ cảm ứng</p>
+    </div>
+    <div class="launcher-about hidden" id="launcher-about" role="dialog" aria-modal="true" aria-labelledby="launcher-about-title">
+      <div class="launcher-about-card">
+        <button type="button" class="launcher-about-close" data-close-about aria-label="Đóng">✕</button>
+        <p class="launcher-eyebrow">GIỚI THIỆU</p>
+        <h2 id="launcher-about-title">Bộ Lạc Thời Tiền Sử</h2>
+        <p>Phiên bản 1.0.9 · Game Java/J2ME chạy trực tiếp trên trình duyệt.</p>
+        <p>Bạn có thể dùng các nút cảm ứng trên màn hình hoặc mở bàn phím ảo để truy cập toàn bộ phím số.</p>
+        <button type="button" class="launcher-about-done" data-close-about>Đóng</button>
+      </div>
+    </div>
+  </section>
 `;
 
 document.documentElement.style.setProperty('--pad-opacity', String(padOpacity));
@@ -232,6 +273,14 @@ const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement;
 const padsBtn = document.getElementById('btn-toggle-pads') as HTMLButtonElement | null;
 const numpadBtn = document.getElementById('btn-toggle-numpad') as HTMLButtonElement;
 const importInput = document.getElementById('import-file-input') as HTMLInputElement;
+const launcherScreen = document.getElementById('launcher-screen') as HTMLElement;
+const launcherAbout = document.getElementById('launcher-about') as HTMLElement;
+const launcherSoundBtn = document.getElementById('btn-launcher-sound') as HTMLButtonElement;
+
+function syncLauncherSoundButton(): void {
+  launcherSoundBtn.textContent = muted ? '🔇 Âm thanh tắt' : '🔊 Âm thanh bật';
+  launcherSoundBtn.setAttribute('aria-pressed', String(!muted));
+}
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 function showToast(msg: string): void {
@@ -276,6 +325,7 @@ const resizeObserver = new ResizeObserver(scheduleFitCanvas);
 resizeObserver.observe(canvasHolder);
 window.addEventListener('resize', scheduleFitCanvas);
 window.addEventListener('orientationchange', () => setTimeout(fitCanvasToBezel, 90));
+window.visualViewport?.addEventListener('resize', scheduleFitCanvas);
 document.addEventListener('fullscreenchange', () => setTimeout(fitCanvasToBezel, 60));
 
 const allowTextSelect = (target: EventTarget | null): boolean =>
@@ -430,7 +480,10 @@ const toggleMute = () => {
   runtime.setMuted(muted);
   muteBtn.classList.toggle('active', muted);
   muteBtn.textContent = muted ? '🔇' : '🔊';
+  syncLauncherSoundButton();
 };
+
+syncLauncherSoundButton();
 
 let activeProfileId = 'default';
 let localProfiles: LocalProfileSummary[] = [{ id: 'default', name: 'Mặc định', updatedAt: '', recordCount: 0 }];
@@ -519,7 +572,6 @@ document.addEventListener('visibilitychange', () => {
     void uploadIfChanged(false).catch(() => {});
   }
 });
-
 const settingsModal = createSettingsModal(document.getElementById('settings-modal')!, {
   getRatio: () => screenRatio,
   getQuality: () => qualityMode,
@@ -735,6 +787,39 @@ numpadBtn.addEventListener('click', () => {
 
 document.getElementById('btn-settings')!.addEventListener('click', () => settingsModal.open());
 document.getElementById('btn-mod-quick')?.addEventListener('click', () => guideModal.open());
+
+document.getElementById('btn-launcher-settings')?.addEventListener('click', () => settingsModal.open());
+launcherSoundBtn.addEventListener('click', toggleMute);
+document.getElementById('btn-launcher-about')?.addEventListener('click', () => launcherAbout.classList.remove('hidden'));
+launcherAbout.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  if (target === launcherAbout || target.closest('[data-close-about]')) launcherAbout.classList.add('hidden');
+});
+
+async function enterMobileFullscreen(): Promise<void> {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+  } catch {
+    // Fullscreen is optional; the game remains playable in the browser viewport.
+  }
+  try {
+    await (screen.orientation as { lock?: (orientation: string) => Promise<void> })?.lock?.('landscape');
+  } catch {
+    // Orientation lock requires browser support and is commonly limited to fullscreen.
+  }
+}
+
+let gameStarted = false;
+document.getElementById('btn-start-game')?.addEventListener('click', () => {
+  if (gameStarted) return;
+  gameStarted = true;
+  launcherScreen.classList.add('hidden');
+  void (async () => {
+    await enterMobileFullscreen();
+    void runtime.boot();
+  })();
+});
+
 document.getElementById('btn-fullscreen')?.addEventListener('click', async () => {
   try {
     if (!document.fullscreenElement) {
@@ -769,5 +854,3 @@ importInput.addEventListener('change', async () => {
     showToast(err?.message || 'Lỗi đọc file save!');
   }
 });
-
-void runtime.boot();

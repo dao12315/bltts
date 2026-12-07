@@ -3,7 +3,7 @@
  *  - In-game (state 28):
  *      * Tap -> converts exact (x, y) pixel to exact (col, row) tile using camera & HUD offsets,
  *        moves cursor directly to that tile, and triggers FIRE (-5) to select/command exact target.
- *      * Drag -> pans camera smoothly by pixel/tile delta at 30 FPS.
+ *      * Drag -> tracks the finger and renders each newly reached camera tile.
  *  - Menus / Dialogs:
  *      * Bottom-left tap -> SOFT_LEFT (-6), Bottom-right tap -> SOFT_RIGHT (-7).
  *      * Vertical/horizontal drag -> steps UP/DOWN/LEFT/RIGHT through lists.
@@ -16,8 +16,9 @@ public final class ModTouch {
     private static int lastMenuY;
     private static int downCamPxX;
     private static int downCamPxY;
-    private static volatile int targetCamPxX;
-    private static volatile int targetCamPxY;
+    private static int targetCol;
+    private static int targetRow;
+    private static f panOwner;
     private static volatile boolean panDirty;
     private static volatile boolean draggingPan;
     private static boolean dragged;
@@ -47,7 +48,32 @@ public final class ModTouch {
         return draggingPan || panDirty;
     }
 
-    /** Executed safely on the main game thread inside ModFps.waitFrame(). */
+    private static synchronized void beginPan(f g) {
+        // The next stroke can start before the game consumes the previous release.
+        boolean queued = panDirty && panOwner == g;
+        downCamPxX = queued ? targetCol * 22 : g.mb_I * 22 - g.ad;
+        downCamPxY = queued ? targetRow * 16 : g.mb_K * 16 - g.ae;
+        panOwner = g;
+        draggingPan = false;
+    }
+
+    private static synchronized void queuePan(f g, int x, int y, boolean held) {
+        if (panOwner != g) return;
+        int px = downCamPxX - (x - downX) * 11 / 10;
+        int py = downCamPxY - (y - downY) * 11 / 10;
+        targetCol = clamp((px + 11) / 22, 0, ModScreen.maxCameraCol(g));
+        targetRow = clamp((py + 8) / 16, 0, ModScreen.maxCameraRow(g));
+        draggingPan = held;
+        panDirty = true;
+    }
+
+    public static synchronized void cancelPan() {
+        panOwner = null;
+        draggingPan = false;
+        panDirty = false;
+    }
+
+    /** Only the game thread changes the camera and rebuilds the map buffers. */
     public static boolean applyPendingPan(f g) {
         if (boxSelecting && g != null && g.modGet(0) == 28 && g.mb_v == 1) {
             g.mb_y = boxStartCol;
@@ -55,58 +81,31 @@ public final class ModTouch {
             g.mb_z = boxEndCol;
             g.mb_B = boxEndRow;
         }
-        if (!panDirty || g == null || g.mb_v != 1) return false;
-        panDirty = false;
-        int camX = targetCamPxX;
-        int camY = targetCamPxY;
-        int maxI = Math.max(0, g.c - Math.max(1, g.mb_O - 2));
-        int maxK = Math.max(0, g.d - Math.max(1, g.mb_P - 1));
-        int newI = clamp(floorDiv(camX, 22), 0, maxI);
-        int newK = clamp(floorDiv(camY, 16), 0, maxK);
-        int subAd = -(camX - newI * 22);
-        int subAe = -(camY - newK * 16);
-        if (subAd > 0) subAd = 0;
-        if (subAd < -21) subAd = -21;
-        if (subAe > 0) subAe = 0;
-        if (subAe < -15) subAe = -15;
-
-        int dI = newI - g.mb_I;
-        int dK = newK - g.mb_K;
-        g.ad = subAd;
-        g.ae = subAe;
-        if (dI != 0 || dK != 0) {
-            g.af = dI;
-            g.ag = dK;
-            g.mb_I = newI;
-            g.mb_J = newI;
-            g.mb_K = newK;
-            g.mb_L = newK;
-            g.modRefreshMap();
+        synchronized (ModTouch.class) {
+            if (!panDirty || panOwner != g || g == null) return false;
+            if (g.mb_v != 1 || g.mb_Q != 28) {
+                cancelPan();
+                return false;
+            }
+            panDirty = false;
+            int col = clamp(targetCol, 0, ModScreen.maxCameraCol(g));
+            int row = clamp(targetRow, 0, ModScreen.maxCameraRow(g));
+            if (col == g.mb_I && row == g.mb_K && g.ad == 0 && g.ae == 0) return false;
+            g.af += col - g.mb_I;
+            g.ag += row - g.mb_K;
+            g.mb_I = g.mb_J = col;
+            g.mb_K = g.mb_L = row;
+            // Native ad/ae are transient keyboard animation offsets, reset by the game each tick.
+            g.ad = g.ae = 0;
         }
+        g.modRefreshMap();
         g.repaint();
         g.serviceRepaints();
         return true;
     }
 
-    public static void clampCamera(f g) {
-        if (g == null || g.mb_v != 1 || g.c <= 0 || g.d <= 0) return;
-        int maxI = Math.max(0, g.c - Math.max(1, g.mb_O - 2));
-        int maxK = Math.max(0, g.d - Math.max(1, g.mb_P - 1));
-        boolean dirty = false;
-        if (g.mb_I < 0) { g.mb_I = 0; g.mb_J = 0; g.ad = 0; dirty = true; }
-        else if (g.mb_I > maxI) { g.mb_I = maxI; g.mb_J = maxI; dirty = true; }
-        if (g.mb_K < 0) { g.mb_K = 0; g.mb_L = 0; g.ae = 0; dirty = true; }
-        else if (g.mb_K > maxK) { g.mb_K = maxK; g.mb_L = maxK; dirty = true; }
-        if (dirty) {
-            g.af = 0;
-            g.ag = 0;
-            g.modRefreshMap();
-        }
-    }
-
     public static void paint(f g, javax.microedition.lcdui.Graphics gfx) {
         ModScreen.syncSize(g);
-        clampCamera(g);
         if (boxSelecting && g.modGet(0) == 28 && g.mb_v == 1) {
             g.mb_y = boxStartCol;
             g.mb_A = boxStartRow;
@@ -161,8 +160,8 @@ public final class ModTouch {
         downY = y;
         lastMenuX = x;
         lastMenuY = y;
-        downCamPxX = g.mb_I * 22 - g.ad;
-        downCamPxY = g.mb_K * 16 - g.ae;
+        if (g.mb_v == 1 && g.mb_Q == 28) beginPan(g);
+        else cancelPan();
         dragged = false;
 
         if (boxSelectMode && g.modGet(0) == 28 && g.mb_v == 1 && y < panelTopForHud(g)) {
@@ -203,15 +202,7 @@ public final class ModTouch {
         dragged = true;
 
         if (g.modGet(0) == 28 && g.mb_v == 1) {
-            // Direct 1.1x fingertip-locked map camera pan (applied safely on game thread in ModFps)
-            draggingPan = true;
-            int maxI = Math.max(0, g.c - Math.max(1, g.mb_O - 2));
-            int maxK = Math.max(0, g.d - Math.max(1, g.mb_P - 1));
-            int panX = -(dx * 11) / 10;
-            int panY = -(dy * 11) / 10;
-            targetCamPxX = clamp(downCamPxX + panX, 0, maxI * 22);
-            targetCamPxY = clamp(downCamPxY + panY, 0, maxK * 16);
-            panDirty = true;
+            queuePan(g, x, y, true);
             return;
         }
 
@@ -246,18 +237,8 @@ public final class ModTouch {
         }
 
         if (dragged) {
-            draggingPan = false;
-            if (g.modGet(0) == 28 && g.mb_v == 1) {
-                int camX = targetCamPxX;
-                int camY = targetCamPxY;
-                int maxI = Math.max(0, g.c - Math.max(1, g.mb_O - 2));
-                int maxK = Math.max(0, g.d - Math.max(1, g.mb_P - 1));
-                int roundedI = clamp((camX + 11) / 22, 0, maxI);
-                int roundedK = clamp((camY + 8) / 16, 0, maxK);
-                targetCamPxX = roundedI * 22;
-                targetCamPxY = roundedK * 16;
-                panDirty = true;
-            }
+            if (g.mb_Q == 28 && g.mb_v == 1) queuePan(g, x, y, false);
+            else cancelPan();
             return;
         }
 

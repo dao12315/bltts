@@ -68,6 +68,29 @@ public final class ModScreen {
     public static int initViewH() { return rows0() * 16; }
     public static int bufW() { return (cols() + 1) * 22; }
     public static int bufWMinus2() { return bufW() - 2; }
+
+    static int maxCameraCol(f g) { return Math.max(0, g.c - g.mb_O); }
+    static int maxCameraRow(f g) { return Math.max(0, g.d - g.mb_P); }
+
+    /** Runs on the game thread before the native renderer reads any terrain tiles. */
+    public static int prepareTerrainScroll(f g) {
+        if (g.mb_v == 1 && g.mb_Q == 28) {
+            int col = Math.max(0, Math.min(maxCameraCol(g), g.mb_I));
+            int row = Math.max(0, Math.min(maxCameraRow(g), g.mb_K));
+            if (col != g.mb_I || row != g.mb_K) {
+                g.mb_I = g.mb_J = col;
+                g.mb_K = g.mb_L = row;
+                g.ad = g.ae = 0;
+                g.A = true;
+            }
+            // The native scroll copies the previous terrain and fills one exposed strip.
+            // In loading mode it skips updating that cache altogether.
+            if ((g.af != 0 || g.ag != 0) && (g.s || Math.abs(g.af) > 1 || Math.abs(g.ag) > 1)) {
+                g.A = true;
+            }
+        }
+        return g.ag;
+    }
     public static int bufH() { return (rows0() + 3) * 16; }
     public static int a0H() { return bufH() + 160; }
     public static int hudY0() { return initViewH() + 16; }
@@ -163,13 +186,9 @@ public final class ModScreen {
                         gx.fillRect(11, 29, W, 1);
                     }
                     gx.setClip(cx, cy, cw, ch);
-                } else if (g.mb_v != 1 && phys == 11) {
-                    int cx = gx.getClipX(), cy = gx.getClipY(), cw = gx.getClipWidth(), ch = gx.getClipHeight();
-                    gx.setClip(0, 0, bufW(), a0H());
-                    gx.setColor(0x18212e);
-                    gx.fillRect(11, 8, W, H);
-                    gx.setClip(cx, cy, cw, ch);
                 }
+                // The softkeys (physical slot 11) draw last on this same buffer.
+                // Their transparent area must preserve the scene and its dialogue.
             }
         }
         return ok;
