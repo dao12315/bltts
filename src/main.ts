@@ -324,9 +324,13 @@ const scheduleFitCanvas = () => {
 const resizeObserver = new ResizeObserver(scheduleFitCanvas);
 resizeObserver.observe(canvasHolder);
 window.addEventListener('resize', scheduleFitCanvas);
-window.addEventListener('orientationchange', () => setTimeout(fitCanvasToBezel, 90));
+window.addEventListener('orientationchange', () => setTimeout(scheduleFitCanvas, 90));
 window.visualViewport?.addEventListener('resize', scheduleFitCanvas);
-document.addEventListener('fullscreenchange', () => setTimeout(fitCanvasToBezel, 60));
+document.addEventListener('fullscreenchange', () => setTimeout(scheduleFitCanvas, 60));
+
+function reloadSoon(delayMs = 300): void {
+  setTimeout(() => location.reload(), delayMs);
+}
 
 const allowTextSelect = (target: EventTarget | null): boolean =>
   target instanceof Element && Boolean(target.closest('.modal-body, input, textarea, select'));
@@ -365,10 +369,20 @@ function highlightActiveKeys(active: Set<J2meAction>): void {
   for (const act of active) prevActiveActions.add(act);
 }
 
-const bootStart = performance.now();
-const bootTimer = setInterval(() => {
-  loadingTimerEl.textContent = `${((performance.now() - bootStart) / 1000).toFixed(1)}s`;
-}, 100);
+let bootTimer: ReturnType<typeof setInterval> | null = null;
+function startBootTimer(): void {
+  if (bootTimer) clearInterval(bootTimer);
+  const bootStart = performance.now();
+  bootTimer = setInterval(() => {
+    loadingTimerEl.textContent = `${((performance.now() - bootStart) / 1000).toFixed(1)}s`;
+  }, 100);
+}
+function stopBootTimer(): void {
+  if (bootTimer) {
+    clearInterval(bootTimer);
+    bootTimer = null;
+  }
+}
 
 const runtime = new J2meRuntime({
   canvas,
@@ -388,7 +402,7 @@ const runtime = new J2meRuntime({
       loadingBarFill.style.width = `${st.progress}%`;
     }
     if (st.phase === 'running') {
-      clearInterval(bootTimer);
+      stopBootTimer();
       loadingOverlay.classList.add('hidden');
       fitCanvasToBezel();
       if (speedPercent > 100) {
@@ -396,12 +410,12 @@ const runtime = new J2meRuntime({
       }
       void checkServerSaveOnStartup();
     } else if (st.phase === 'error') {
-      clearInterval(bootTimer);
+      stopBootTimer();
       loadingOverlay.classList.remove('hidden');
     }
   },
   onCanvasSize: () => {
-    clearInterval(bootTimer);
+    stopBootTimer();
     loadingOverlay.classList.add('hidden');
     fitCanvasToBezel();
   },
@@ -542,7 +556,7 @@ async function applyServerSave(bundle: SaveFileBundle, updatedAt: string | null)
   setSyncState({ user: session.user, hash: await hashBundle(bundle), updatedAt: updatedAt ?? new Date().toISOString() });
   await queuePendingImport({ kind: 'json', bundle, replaceAll: true });
   showToast('Đang nạp save từ server...');
-  setTimeout(() => location.reload(), 400);
+  reloadSoon(400);
 }
 
 /** Offers the server save when another device stored something newer than what this device last synced. */
@@ -584,13 +598,13 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
     if (nextRatio === screenRatio) return;
     localStorage.setItem(RATIO_STORAGE_KEY, nextRatio);
     showToast(`Đang chuyển màn hình sang ${nextRatio}...`);
-    setTimeout(() => location.reload(), 250);
+    reloadSoon(250);
   },
   onQualityChange: (nextQuality) => {
     if (nextQuality === qualityMode) return;
     localStorage.setItem(QUALITY_STORAGE_KEY, nextQuality);
     showToast(nextQuality === 'smooth' ? 'Đang chuyển sang chế độ Ưu tiên mượt...' : 'Đang chuyển sang chế độ Góc nhìn rộng (HD)...');
-    setTimeout(() => location.reload(), 250);
+    reloadSoon(250);
   },
   onFullscreen: async () => {
     try {
@@ -628,7 +642,7 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
       try {
         await switchToProfile(targetId, runtime.getAppId());
         showToast('Đang chuyển tài khoản & nạp save...');
-        setTimeout(() => location.reload(), 300);
+        reloadSoon(300);
       } catch (err: any) {
         showToast(err?.message || 'Lỗi chuyển tài khoản.');
       }
@@ -639,7 +653,7 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
       try {
         await createProfileAndSwitch(name, runtime.getAppId());
         showToast(`Đã tạo tài khoản "${name}", đang tải...`);
-        setTimeout(() => location.reload(), 300);
+        reloadSoon(300);
       } catch (err: any) {
         showToast(err?.message || 'Không tạo được tài khoản.');
       }
@@ -814,6 +828,7 @@ document.getElementById('btn-start-game')?.addEventListener('click', () => {
   if (gameStarted) return;
   gameStarted = true;
   launcherScreen.classList.add('hidden');
+  startBootTimer();
   void (async () => {
     await enterMobileFullscreen();
     void runtime.boot();
@@ -849,7 +864,7 @@ importInput.addEventListener('change', async () => {
       await queuePendingImport({ kind: 'json', bundle: parsed });
     }
     showToast('Đã nạp file save, đang khởi động lại game...');
-    setTimeout(() => location.reload(), 450);
+    reloadSoon(450);
   } catch (err: any) {
     showToast(err?.message || 'Lỗi đọc file save!');
   }

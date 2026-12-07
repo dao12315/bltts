@@ -86,7 +86,7 @@ export async function consumePendingImport(): Promise<PendingImport | null> {
 
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
-  const chunk = 0x8000;
+  const chunk = 0x4000;
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
@@ -103,6 +103,29 @@ export function base64ToUint8(b64: string): Uint8Array {
 }
 
 /**
+ * Lightweight discovery of RMS record names from IndexedDB keys only (no file reads).
+ */
+export async function discoverRmsRecordNames(appId: string): Promise<string[]> {
+  const found = new Set<string>();
+  const rmsPrefix = `/${appId}/rms/`;
+  const filesRmsPrefix = `/files/${appId}/rms/`;
+  if (typeof indexedDB.databases !== 'function') return [];
+  try {
+    const dbs = await indexedDB.databases();
+    await Promise.all(
+      dbs.map((info) =>
+        info.name && info.name !== PENDING_DB_NAME
+          ? scanCheerpJDatabaseKeys(info.name, rmsPrefix, filesRmsPrefix, found)
+          : Promise.resolve()
+      )
+    );
+  } catch {
+    // Ignore IDB enumeration failures
+  }
+  return [...found];
+}
+
+/**
  * Discovers RMS file entries directly from CheerpJ's IndexedDB backing store
  * as well as probing known RecordStore names via `cjFileBlob`.
  */
@@ -111,24 +134,24 @@ export async function listAndReadRmsRecords(appId: string): Promise<Record<strin
   const rmsPrefix = `/${appId}/rms/`;
   const filesRmsPrefix = `/files/${appId}/rms/`;
 
-  // 1. Scan all IndexedDB databases created by CheerpJ for /rms/ entries
+  // 1. Scan all IndexedDB databases created by CheerpJ in parallel for /rms/ entries
   if (typeof indexedDB.databases === 'function') {
     try {
       const dbs = await indexedDB.databases();
-      for (const info of dbs) {
-        if (!info.name || info.name === PENDING_DB_NAME) continue;
-        await scanCheerpJDatabase(info.name, rmsPrefix, filesRmsPrefix, records);
-      }
+      await Promise.all(
+        dbs.map((info) =>
+          info.name && info.name !== PENDING_DB_NAME
+            ? scanCheerpJDatabase(info.name, rmsPrefix, filesRmsPrefix, records)
+            : Promise.resolve()
+        )
+      );
     } catch (err) {
       console.warn('Could not enumerate IndexedDB databases:', err);
     }
   }
 
-  // 2. Also probe known RecordStore names via CheerpJ's official cjFileBlob helper
-  const candidateNames = new Set<string>([
-    ...KNOWN_RMS_NAMES,
-    ...Object.keys(records),
-  ]);
+  // 2. Probe any remaining known RecordStore names not already read from IDB
+  const candidateNames = new Set<string>(KNOWN_RMS_NAMES);
   for (let i = 0; i <= 15; i++) {
     candidateNames.add(String(i));
     candidateNames.add(`slot${i}`);
@@ -138,13 +161,13 @@ export async function listAndReadRmsRecords(appId: string): Promise<Record<strin
 
   const cjBlob = window.cjFileBlob;
   if (typeof cjBlob === 'function') {
+    const missing = [...candidateNames].filter((name) => !records[name]);
     await Promise.all(
-      [...candidateNames].map(async (name) => {
+      missing.map(async (name) => {
         try {
           const blob = await cjBlob(`/files/${appId}/rms/${name}`);
           if (blob && blob.size > 0) {
-            const buf = new Uint8Array(await blob.arrayBuffer());
-            records[name] = buf;
+            records[name] = new Uint8Array(await blob.arrayBuffer());
           }
         } catch {
           // File doesn't exist yet
@@ -156,11 +179,19 @@ export async function listAndReadRmsRecords(appId: string): Promise<Record<strin
   return records;
 }
 
-async function scanCheerpJDatabase(
+function matchRmsKey(keyStr: string, rmsPrefix: string, filesRmsPrefix: string): string | null {
+  let matchedName: string | null = null;
+  if (keyStr.includes(filesRmsPrefix)) {
+    matchedName = keyStr.split(filesRmsPrefix)[1];
+  } else if (keyStr.includes(rmsPrefix)) {
+    matchedName = keyStr.split(rmsPrefix)[1];
+  }
+  return matchedName && !matchedName.includes('/') ? matchedName : null;
+}
+
+async function forEachCheerpJStore(
   dbName: string,
-  rmsPrefix: string,
-  filesRmsPrefix: string,
-  out: Record<string, Uint8Array>
+  visitStore: (store: IDBObjectStore) => Promise<void>
 ): Promise<void> {
   let db: IDBDatabase | null = null;
   try {
@@ -169,13 +200,55 @@ async function scanCheerpJDatabase(
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
+    for (const storeName of Array.from(db.objectStoreNames)) {
+      const tx = db.transaction(storeName, 'readonly');
+      await visitStore(tx.objectStore(storeName));
+    }
+  } catch {
+    // Ignore databases we can't inspect
+  } finally {
+    db?.close();
+  }
+}
 
-    const storeNames = Array.from(db.objectStoreNames);
-    for (const storeName of storeNames) {
-      await new Promise<void>((resolve) => {
+async function scanCheerpJDatabaseKeys(
+  dbName: string,
+  rmsPrefix: string,
+  filesRmsPrefix: string,
+  out: Set<string>
+): Promise<void> {
+  await forEachCheerpJStore(
+    dbName,
+    (store) =>
+      new Promise<void>((resolve) => {
         try {
-          const tx = db!.transaction(storeName, 'readonly');
-          const store = tx.objectStore(storeName);
+          const req = store.getAllKeys();
+          req.onsuccess = () => {
+            for (const key of req.result ?? []) {
+              const name = matchRmsKey(String(key ?? ''), rmsPrefix, filesRmsPrefix);
+              if (name) out.add(name);
+            }
+            resolve();
+          };
+          req.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      })
+  );
+}
+
+async function scanCheerpJDatabase(
+  dbName: string,
+  rmsPrefix: string,
+  filesRmsPrefix: string,
+  out: Record<string, Uint8Array>
+): Promise<void> {
+  await forEachCheerpJStore(
+    dbName,
+    (store) =>
+      new Promise<void>((resolve) => {
+        try {
           const cursorReq = store.openCursor();
           cursorReq.onsuccess = () => {
             const cursor = cursorReq.result;
@@ -183,14 +256,8 @@ async function scanCheerpJDatabase(
               resolve();
               return;
             }
-            const keyStr = String(cursor.key ?? '');
-            let matchedName: string | null = null;
-            if (keyStr.includes(filesRmsPrefix)) {
-              matchedName = keyStr.split(filesRmsPrefix)[1];
-            } else if (keyStr.includes(rmsPrefix)) {
-              matchedName = keyStr.split(rmsPrefix)[1];
-            }
-            if (matchedName && !matchedName.includes('/')) {
+            const matchedName = matchRmsKey(String(cursor.key ?? ''), rmsPrefix, filesRmsPrefix);
+            if (matchedName) {
               const extracted = extractBytesFromCheerpJValue(cursor.value);
               if (extracted && extracted.length > 0) {
                 out[matchedName] = extracted;
@@ -202,13 +269,8 @@ async function scanCheerpJDatabase(
         } catch {
           resolve();
         }
-      });
-    }
-  } catch {
-    // Ignore databases we can't inspect
-  } finally {
-    db?.close();
-  }
+      })
+  );
 }
 
 function extractBytesFromCheerpJValue(val: unknown): Uint8Array | null {

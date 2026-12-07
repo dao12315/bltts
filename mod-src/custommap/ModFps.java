@@ -5,8 +5,8 @@
  * sub-frames are skipped so logic speed never slows down.
  */
 public final class ModFps {
-    private static final int TARGET_FRAME_MS = 28; // ~36 FPS keyboard pan
-    private static final int DRAG_PAN_STEP_MS = 12; // ~80 Hz touch pan polling
+    private static final int TARGET_FRAME_MS = 24; // ~42 FPS adaptive keyboard pan
+    private static final int DRAG_PAN_STEP_MS = 16; // ~60 Hz vsync-aligned touch pan polling
     private static f owner;
     private static volatile int webSpeedPercent = 100;
 

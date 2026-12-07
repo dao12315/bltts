@@ -48,6 +48,35 @@ public final class ModTouch {
         return draggingPan || panDirty;
     }
 
+    private static boolean isInGame(f g) {
+        return g != null && g.modGet(0) == 28 && g.mb_v == 1;
+    }
+
+    private static int originX(f g) {
+        return (g.a - 11) + g.ad;
+    }
+
+    private static int originY(f g) {
+        return (g.b - 8) + g.bb - g.mb_ax + g.ae;
+    }
+
+    private static int viewportMaxCol(f g) {
+        return Math.min(Math.max(0, g.mb_O - 1), Math.max(0, (g.c - 1) - g.mb_I));
+    }
+
+    private static int viewportMaxRow(f g) {
+        return Math.min(Math.max(0, g.mb_P - 1), Math.max(0, (g.d - 1) - g.mb_K));
+    }
+
+    private static void syncBoxSelection(f g) {
+        if (boxSelecting && isInGame(g)) {
+            g.mb_y = boxStartCol;
+            g.mb_A = boxStartRow;
+            g.mb_z = boxEndCol;
+            g.mb_B = boxEndRow;
+        }
+    }
+
     private static synchronized void beginPan(f g) {
         // The next stroke can start before the game consumes the previous release.
         boolean queued = panDirty && panOwner == g;
@@ -61,10 +90,15 @@ public final class ModTouch {
         if (panOwner != g) return;
         int px = downCamPxX - (x - downX) * 11 / 10;
         int py = downCamPxY - (y - downY) * 11 / 10;
-        targetCol = clamp((px + 11) / 22, 0, ModScreen.maxCameraCol(g));
-        targetRow = clamp((py + 8) / 16, 0, ModScreen.maxCameraRow(g));
+        int nextCol = clamp((px + 11) / 22, 0, ModScreen.maxCameraCol(g));
+        int nextRow = clamp((py + 8) / 16, 0, ModScreen.maxCameraRow(g));
+        boolean changed = nextCol != targetCol || nextRow != targetRow;
+        targetCol = nextCol;
+        targetRow = nextRow;
         draggingPan = held;
-        panDirty = true;
+        if (changed || nextCol != g.mb_I || nextRow != g.mb_K) {
+            panDirty = true;
+        }
     }
 
     public static synchronized void cancelPan() {
@@ -75,12 +109,7 @@ public final class ModTouch {
 
     /** Only the game thread changes the camera and rebuilds the map buffers. */
     public static boolean applyPendingPan(f g) {
-        if (boxSelecting && g != null && g.modGet(0) == 28 && g.mb_v == 1) {
-            g.mb_y = boxStartCol;
-            g.mb_A = boxStartRow;
-            g.mb_z = boxEndCol;
-            g.mb_B = boxEndRow;
-        }
+        syncBoxSelection(g);
         synchronized (ModTouch.class) {
             if (!panDirty || panOwner != g || g == null) return false;
             if (g.mb_v != 1 || g.mb_Q != 28) {
@@ -106,12 +135,7 @@ public final class ModTouch {
 
     public static void paint(f g, javax.microedition.lcdui.Graphics gfx) {
         ModScreen.syncSize(g);
-        if (boxSelecting && g.modGet(0) == 28 && g.mb_v == 1) {
-            g.mb_y = boxStartCol;
-            g.mb_A = boxStartRow;
-            g.mb_z = boxEndCol;
-            g.mb_B = boxEndRow;
-        }
+        syncBoxSelection(g);
         g.origPaint(gfx);
     }
 
@@ -121,19 +145,12 @@ public final class ModTouch {
     }
 
     private static boolean updateBoxEndFromPointer(f g, int x, int y) {
-        int ox = (g.a - 11) + g.ad;
-        int oy = (g.b - 8) + g.bb - g.mb_ax + g.ae;
-        int maxCol = Math.min(Math.max(0, g.mb_O - 1), Math.max(0, (g.c - 1) - g.mb_I));
-        int maxRow = Math.min(Math.max(0, g.mb_P - 1), Math.max(0, (g.d - 1) - g.mb_K));
-        int nextCol = clamp(floorDiv(x - ox, 22), 0, maxCol);
-        int nextRow = clamp(floorDiv(y - oy, 16), 0, maxRow);
+        int nextCol = clamp(floorDiv(x - originX(g), 22), 0, viewportMaxCol(g));
+        int nextRow = clamp(floorDiv(y - originY(g), 16), 0, viewportMaxRow(g));
         boolean changed = nextCol != boxEndCol || nextRow != boxEndRow;
         boxEndCol = nextCol;
         boxEndRow = nextRow;
-        g.mb_y = boxStartCol;
-        g.mb_A = boxStartRow;
-        g.mb_z = boxEndCol;
-        g.mb_B = boxEndRow;
+        syncBoxSelection(g);
         return changed;
     }
 
@@ -164,13 +181,9 @@ public final class ModTouch {
         else cancelPan();
         dragged = false;
 
-        if (boxSelectMode && g.modGet(0) == 28 && g.mb_v == 1 && y < panelTopForHud(g)) {
-            int ox = (g.a - 11) + g.ad;
-            int oy = (g.b - 8) + g.bb - g.mb_ax + g.ae;
-            int maxCol = Math.min(Math.max(0, g.mb_O - 1), Math.max(0, (g.c - 1) - g.mb_I));
-            int maxRow = Math.min(Math.max(0, g.mb_P - 1), Math.max(0, (g.d - 1) - g.mb_K));
-            int col = clamp(floorDiv(x - ox, 22), 0, maxCol);
-            int row = clamp(floorDiv(y - oy, 16), 0, maxRow);
+        if (boxSelectMode && isInGame(g) && y < panelTopForHud(g)) {
+            int col = clamp(floorDiv(x - originX(g), 22), 0, viewportMaxCol(g));
+            int row = clamp(floorDiv(y - originY(g), 16), 0, viewportMaxRow(g));
             boxSelecting = true;
             boxStartCol = col;
             boxStartRow = row;
@@ -258,7 +271,7 @@ public final class ModTouch {
             }
         }
 
-        if (g.modGet(0) == 28 && g.mb_v == 1) {
+        if (isInGame(g)) {
             // Direct tap on Build / Rally / Action quickbar icons
             int panelTop = panelTopForHud(g);
             if (y >= panelTop) {
@@ -289,15 +302,13 @@ public final class ModTouch {
             }
 
             // Exact pixel-to-tile & visual unit-sprite hit selection
-            int ox = (g.a - 11) + g.ad;
-            int oy = (g.b - 8) + g.bb - g.mb_ax + g.ae;
-            int relPxX = x - ox;
-            int relPxY = y - oy;
+            int relPxX = x - originX(g);
+            int relPxY = y - originY(g);
             int tapCol = floorDiv(relPxX, 22);
             int tapRow = floorDiv(relPxY, 16);
 
-            int maxCol = Math.min(Math.max(0, g.mb_O - 1), Math.max(0, (g.c - 1) - g.mb_I));
-            int maxRow = Math.min(Math.max(0, g.mb_P - 1), Math.max(0, (g.d - 1) - g.mb_K));
+            int maxCol = viewportMaxCol(g);
+            int maxRow = viewportMaxRow(g);
 
             // Hit-test visible units/villagers first so tapping head/torso/feet picks that exact person!
             byte[][] map = g.modMap();

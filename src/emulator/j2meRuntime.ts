@@ -1,6 +1,15 @@
 import { ACTION_META_MAP } from '../controls/keymap';
 import { EventQueue, KeyRepeatManager } from '../controls/keyRepeat';
 import type { EmulatorStatus, J2meAction, QualityMode, ScreenRatioMode } from '../types';
+import { base64ToUint8, consumePendingImport, discoverRmsRecordNames } from './saveManager';
+
+function clampResolution(width: number, height: number, maxW: number, aspect: number): { width: number; height: number } {
+  if (width > maxW) {
+    width = maxW;
+    height = Math.max(320, Math.round(width / aspect / 2) * 2);
+  }
+  return { width, height };
+}
 
 export function resolveScreenSize(
   mode: ScreenRatioMode,
@@ -40,13 +49,11 @@ export function resolveScreenSize(
     const isCoarse = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
     const maxLogicalH = isCoarse || isPortraitWin ? 320 : 352;
     const maxLogicalW = isCoarse || isPortraitWin ? 608 : 672;
-    let height = isCoarse || isPortraitWin ? 320 : Math.min(maxLogicalH, Math.max(320, Math.round((320 + Math.max(0, shortSide - 540) * 0.1) / 2) * 2));
-    let width = Math.round((height * aspect) / 2) * 2;
-    if (width > maxLogicalW) {
-      width = maxLogicalW;
-      height = Math.max(320, Math.round(width / aspect / 2) * 2);
-    }
-    return { width, height };
+    const height = isCoarse || isPortraitWin
+      ? 320
+      : Math.min(maxLogicalH, Math.max(320, Math.round((320 + Math.max(0, shortSide - 540) * 0.1) / 2) * 2));
+    const width = Math.round((height * aspect) / 2) * 2;
+    return clampResolution(width, height, maxLogicalW, aspect);
   }
 
   // Higher display/viewport resolution -> larger logical canvas -> wider visible map FOV
@@ -54,16 +61,10 @@ export function resolveScreenSize(
   const effShort = shortSide * (dpr > 1 ? 1 + (dpr - 1) * 0.25 : 1);
   const rawH = Math.round(320 + Math.max(0, effShort - 360) * 0.16);
   const maxLogicalH = aspect > 2.0 ? 384 : 416;
-  let height = Math.max(320, Math.min(maxLogicalH, Math.round(rawH / 2) * 2));
-  let width = Math.round((height * aspect) / 2) * 2;
-  const maxLogicalW = 800;
-  if (width > maxLogicalW) {
-    width = maxLogicalW;
-    height = Math.max(320, Math.round(width / aspect / 2) * 2);
-  }
-  return { width, height };
+  const height = Math.max(320, Math.min(maxLogicalH, Math.round(rawH / 2) * 2));
+  const width = Math.round((height * aspect) / 2) * 2;
+  return clampResolution(width, height, 800, aspect);
 }
-import { base64ToUint8, consumePendingImport, listAndReadRmsRecords } from './saveManager';
 
 export interface RuntimeOptions {
   canvas: HTMLCanvasElement;
@@ -107,13 +108,16 @@ async function waitForCheerpJLoader(timeoutMs = 20000): Promise<void> {
   if (typeof window.cheerpjInit === 'function') return;
   await new Promise<void>((resolve, reject) => {
     const script = document.querySelector<HTMLScriptElement>('script[src*="loader.js"]');
+    let poll: ReturnType<typeof setInterval> | null = null;
     const timer = setTimeout(() => {
+      if (poll) clearInterval(poll);
       reject(new Error('Không tải được CheerpJ loader.js từ cjrtnc.leaningtech.com.'));
     }, timeoutMs);
 
     const check = () => {
       if (typeof window.cheerpjInit === 'function') {
         clearTimeout(timer);
+        if (poll) clearInterval(poll);
         resolve();
         return true;
       }
@@ -122,14 +126,10 @@ async function waitForCheerpJLoader(timeoutMs = 20000): Promise<void> {
 
     if (script) {
       script.addEventListener('load', () => {
-        if (!check()) {
-          setTimeout(check, 20);
-        }
+        if (!check()) setTimeout(check, 20);
       });
     }
-    const poll = setInterval(() => {
-      if (check()) clearInterval(poll);
-    }, 25);
+    poll = setInterval(check, 25);
   });
 }
 
@@ -430,15 +430,15 @@ export class J2meRuntime {
       });
 
       setTimeout(async () => {
-        const recs = await listAndReadRmsRecords(this.appId);
+        const rmsFiles = await discoverRmsRecordNames(this.appId);
         this.options.onStatus({
           phase: 'running',
           message: `Đang chạy (${this.options.screenRatio.replace('x', '×')})`,
           progress: 100,
           appId: this.appId,
-          rmsFiles: Object.keys(recs),
+          rmsFiles,
         });
-      }, 2000);
+      }, 3000);
     } catch (err: any) {
       console.error('Boot failure:', err);
       this.options.onStatus({
@@ -506,6 +506,7 @@ export class J2meRuntime {
   }
 
   releaseAllForSourcePrefix(prefix: string): void {
+    let anyChanged = false;
     for (const [action, set] of this.heldSources.entries()) {
       let changed = false;
       for (const src of [...set]) {
@@ -522,9 +523,12 @@ export class J2meRuntime {
           shiftKey: false,
         });
         this.activeActions.delete(action);
+        anyChanged = true;
       }
     }
-    this.options.onActiveActionsChange?.(new Set(this.activeActions));
+    if (anyChanged) {
+      this.options.onActiveActionsChange?.(new Set(this.activeActions));
+    }
   }
 
   queuePointer(kind: 'pointerpressed' | 'pointerdragged' | 'pointerreleased', x: number, y: number): void {
