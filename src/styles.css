@@ -436,10 +436,9 @@ body {
   max-width: calc(100% - 16px);
   padding: 6px 8px;
   border-radius: 14px;
-  background: rgba(12, 16, 24, 0.92);
+  background: rgba(12, 16, 24, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
@@ -1124,7 +1123,6 @@ body {
     bottom: calc(48px + max(8px, env(safe-area-inset-bottom)));
     gap: 5px;
     pointer-events: none;
-    filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.58));
   }
 
   .pad-left {
@@ -1138,9 +1136,8 @@ body {
   .pad-left .vkey,
   .pad-right .vkey {
     pointer-events: auto;
-    background: rgba(20, 27, 39, 0.62);
+    background: rgba(20, 27, 39, 0.78);
     border-color: rgba(255, 255, 255, 0.25);
-    backdrop-filter: blur(4px);
   }
 
   .softkeys-row {

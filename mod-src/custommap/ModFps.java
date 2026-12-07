@@ -1,8 +1,7 @@
 /**
  * Decouples render repaints from the 120 ms (8.33 Hz) game logic tick so the
- * canvas updates at ~30 FPS (33 ms) without speeding up game logic or AI.
- * Adaptive: if a device/CheerpJ frame takes longer than the remaining tick budget,
- * sub-frames are skipped so logic speed never slows down.
+ * canvas updates smoothly (~42 FPS keyboard pan, ~60 Hz touch pan) without
+ * speeding up game logic or AI.
  */
 public final class ModFps {
     private static final int TARGET_FRAME_MS = 24; // ~42 FPS adaptive keyboard pan
