@@ -163,7 +163,7 @@ public final class ModScreen {
                         gx.fillRect(11, 29, W, 1);
                     }
                     gx.setClip(cx, cy, cw, ch);
-                } else if (g.mb_v != 1 && phys == 11) {
+                } else if (g.mb_v != 1 && id == 11) {
                     int cx = gx.getClipX(), cy = gx.getClipY(), cw = gx.getClipWidth(), ch = gx.getClipHeight();
                     gx.setClip(0, 0, bufW(), a0H());
                     gx.setColor(0x18212e);
