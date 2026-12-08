@@ -6,6 +6,8 @@ public final class ModFps {
     private static final Object PAN_WAKE = new Object();
     private static f owner;
     private static volatile int webSpeedPercent = 100;
+    private static volatile boolean hidden;
+    private static long lastBackgroundPaint = System.nanoTime() - SECOND;
     private static int fps = 60;
     private static int expensiveFrames;
     private static long lastFrame = System.nanoTime() - SECOND;
@@ -14,6 +16,26 @@ public final class ModFps {
 
     public static void setWebSpeedPercent(int pct) {
         webSpeedPercent = Math.max(100, Math.min(300, pct));
+    }
+
+    static void setHidden(f game, boolean value) {
+        hidden = value;
+        if (value) ModTouch.cancelPan();
+        else game.repaint();
+        wakeForPan();
+    }
+
+    public static void repaint(f game) {
+        if (hidden) {
+            long now = System.nanoTime();
+            if (now - lastBackgroundPaint < SECOND) {
+                // The original game waits for paint to acknowledge this request.
+                game.modAcknowledgePaint();
+                return;
+            }
+            lastBackgroundPaint = now;
+        }
+        game.repaint();
     }
 
     public static int adjustedDelay(f game, int baseDelay) {
@@ -76,7 +98,7 @@ public final class ModFps {
         long duration = delayMs * MS;
         long deadline = start + duration;
         f g = owner;
-        if (g == null || g.mb_v != 1 || g.mb_Q != 28) {
+        if (hidden || g == null || g.mb_v != 1 || g.mb_Q != 28) {
             sleepUntil(deadline, false);
             return;
         }
@@ -88,7 +110,7 @@ public final class ModFps {
         }
         int origAd = g.ad;
         int origAe = g.ae;
-        while (true) {
+        while (!hidden) {
             long now = System.nanoTime();
             if (deadline - now <= SIMULATION_RESERVE + lastPaintCost) break;
             boolean pan = ModTouch.hasPendingPan();

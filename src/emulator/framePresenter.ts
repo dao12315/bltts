@@ -4,8 +4,10 @@ export function createFramePresenter(screen: CanvasRenderingContext2D, onFrame?:
   let request = 0;
   let nextFrame: number | null = null;
   let interval = 1000 / 60;
+  let paused = false;
 
   function flush() {
+    if (paused) return;
     if (latest) {
       screen.drawImage(latest, 0, 0);
       onFrame?.();
@@ -15,7 +17,7 @@ export function createFramePresenter(screen: CanvasRenderingContext2D, onFrame?:
 
   function present(now: number) {
     request = 0;
-    if (!latest) return;
+    if (paused || !latest) return;
     if (nextFrame === null || now + 1 >= nextFrame) {
       flush();
       nextFrame = nextFrame === null || now - nextFrame >= interval
@@ -29,7 +31,18 @@ export function createFramePresenter(screen: CanvasRenderingContext2D, onFrame?:
   return {
     queue(source: HTMLCanvasElement) {
       latest = source;
-      if (!request) request = requestAnimationFrame(present);
+      if (!paused && !request) request = requestAnimationFrame(present);
+    },
+    setPaused(value: boolean) {
+      if (paused === value) return;
+      paused = value;
+      nextFrame = null;
+      if (paused && request) {
+        cancelAnimationFrame(request);
+        request = 0;
+      } else if (!paused && latest && !request) {
+        request = requestAnimationFrame(present);
+      }
     },
     setRate(fps: 30 | 60) {
       interval = 1000 / fps;

@@ -6,7 +6,9 @@ export function bindGameInfo(holder: HTMLElement, gameCanvas: HTMLCanvasElement,
   const warehouseButton = toolbar.querySelector<HTMLButtonElement>('[data-game-info="warehouse"]')!;
   const title = dialog.querySelector<HTMLElement>('h2')!;
   const stock = dialog.querySelector<HTMLElement>('.game-stock')!;
-  const counts = stock.querySelectorAll<HTMLElement>('dd');
+  const hud = holder.querySelector<HTMLElement>('.game-hud')!;
+  const resourceCounts = [...hud.querySelectorAll<HTMLElement>('[data-stock]'), ...stock.querySelectorAll<HTMLElement>('[data-stock]')];
+  const numberFormat = new Intl.NumberFormat('vi-VN');
   const panel = dialog.querySelector<HTMLCanvasElement>('.game-info-panel')!;
   const context = panel.getContext('2d');
   const characterStack = dialog.querySelector<HTMLElement>('.game-character-stack')!;
@@ -68,15 +70,22 @@ export function bindGameInfo(holder: HTMLElement, gameCanvas: HTMLCanvasElement,
       info = next;
       holder.classList.toggle('has-menu-landscape', next === null);
       toolbar.hidden = next === null;
+      hud.hidden = !next?.resourceHeight || !!next.portraitHeight;
       characterButton.hidden = !next?.portraitHeight;
       if (!next || (showing === 'character' && !next.portraitHeight)) {
         if (dialog.open) dialog.close();
       }
       if (!next) return;
-      counts[0].textContent = String(next.food);
-      counts[1].textContent = String(next.wood);
-      counts[2].textContent = String(next.stone);
-      counts[3].textContent = `${next.population} / ${next.capacity}`;
+      hud.style.setProperty('--resource-height', `${next.resourceHeight}px`);
+      const values = {
+        food: next.food, wood: next.wood, stone: next.stone, bones: next.bones,
+        population: `${numberFormat.format(next.population)}/${numberFormat.format(next.capacity)}`,
+      };
+      for (const count of resourceCounts) {
+        const value = values[count.dataset.stock as keyof typeof values];
+        const text = typeof value === 'number' ? numberFormat.format(value) : value;
+        if (count.textContent !== text) count.textContent = text;
+      }
       updatePanelLayout();
     },
     drawPanel,

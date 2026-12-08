@@ -34,15 +34,13 @@ export class LibMidi {
 
     async init() {
         if (!this.context.audioWorklet) {
-            this.initialized = true;
-            return;
+            throw new Error('AudioWorklet is unavailable');
         }
 
-        const addModuleTask = this.context.audioWorklet.addModule(new URL('worklet.js', import.meta.url).toString());
-
-        const module = await WebAssembly.compileStreaming(fetch(new URL('libmidi.wasm', import.meta.url)));
-
-        await addModuleTask;
+        const [module] = await Promise.all([
+            WebAssembly.compileStreaming(fetch(new URL('libmidi.wasm', import.meta.url))),
+            this.context.audioWorklet.addModule(new URL('worklet.js', import.meta.url).toString())
+        ]);
 
         // since we can't directly message the module.. yet
         const bootstrapNode = new AudioWorkletNode(this.context, "bootstrap", {

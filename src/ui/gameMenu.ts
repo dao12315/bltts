@@ -60,6 +60,9 @@ export function bindGameMenu(root: HTMLElement, runtime: J2meRuntime) {
     const now = performance.now();
     if (now - lastSwipe < 250 || now < pending) return;
     pending = now + 220;
+    if (command === -109 && value === 1 && menu && 'dialog' in menu && menu.dialog === 'sound') {
+      runtime.prepareMusic();
+    }
     send(command, value);
   }
 

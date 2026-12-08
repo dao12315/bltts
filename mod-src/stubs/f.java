@@ -62,6 +62,7 @@ public class f {
     protected void keyReleased(int keyCode) {}
     public void origPaint(javax.microedition.lcdui.Graphics g) {}
     public void repaint() {}
+    public void modAcknowledgePaint() {}
     public void serviceRepaints() {}
 
     public short[][] modRes() {
@@ -89,6 +90,10 @@ public class f {
     public void modDrawSprite(int id, int x, int y) {}
     public void modDrawAnim(int id, int x, int y, int frame) {}
     public void modRefreshMap() {}
+    public void modDrawTerrain() {}
+    public void modDrawTerrainTiles() {}
+    public void modDrawTerrainTiles(int left, int top, int right, int bottom) {}
+    public boolean modTerrainDirty() { return false; }
     public int modEByte(int idx) { return 0; }
     public boolean modSlotActive(int idx) { return false; }
     public boolean modSlotDirty(int idx) { return false; }

@@ -7,17 +7,21 @@ declare global {
     cheerpjRunLibrary: (path: string) => Promise<any>;
     cjFileBlob?: (path: string) => Promise<Blob | null>;
     evtQueue?: EventQueue;
-    libmidi?: {
-      init: () => Promise<void>;
-      midiPlayer: {
-        volume: number;
-        addEventListener: (type: string, cb: (e: any) => void) => void;
-      };
+    gameTerrainPerf?: () => {
+      refreshes: number;
+      refreshTotalMs: number;
+      refreshMaxMs: number;
+      stripPasses: number;
+      fullRedraws: number;
+      terrainTiles: number;
+      drawCalls: number;
+      pixelReadbackCalls: number;
+      pixelsRead: number;
     };
-    __libmidiReady?: Promise<void>;
     libmedia?: {
       muted: boolean;
       setMuted: (muted: boolean) => void;
+      setBackgroundPaused: (paused: boolean) => void;
       createMediaPlayer: () => any;
     };
   }

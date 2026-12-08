@@ -13,6 +13,13 @@ public final class ModScreen {
     private static f currentF;
     private static Image menuLandscape;
     private static boolean menuLandscapeLoaded;
+    private static f touchRefresh;
+    private static int stripDx, stripDy;
+    private static volatile int terrainProfiling;
+    private static long refreshCount, refreshNs, peakRefreshNs;
+    private static long stripPasses, fullRedraws, terrainTiles;
+    private static long nextTerrainReport;
+    private static long reportedRefreshCount;
 
     private ModScreen() {}
 
@@ -87,11 +94,125 @@ public final class ModScreen {
             }
             // The native scroll copies the previous terrain and fills one exposed strip.
             // In loading mode it skips updating that cache altogether.
-            if ((g.af != 0 || g.ag != 0) && (g.s || Math.abs(g.af) > 1 || Math.abs(g.ag) > 1)) {
+            boolean widenedStrip = stripDx != 0 || stripDy != 0;
+            boolean largeStep = Math.abs(g.af) > 1 || Math.abs(g.ag) > 1;
+            if ((g.s && (g.af != 0 || g.ag != 0)) || (largeStep && !widenedStrip)) {
                 g.A = true;
             }
         }
         return g.ag;
+    }
+
+    static void setTerrainProfiling(int mode) {
+        terrainProfiling = mode;
+    }
+
+    static void refreshTouchMap(f g) {
+        int profile = terrainProfiling;
+        long start = profile == 0 ? 0 : System.nanoTime();
+        touchRefresh = g;
+        try {
+            g.modRefreshMap();
+        } finally {
+            touchRefresh = null;
+        }
+        if (profile != 0) {
+            long elapsed = System.nanoTime() - start;
+            refreshCount++;
+            refreshNs += elapsed;
+            peakRefreshNs = Math.max(peakRefreshNs, elapsed);
+            flushTerrainPerf();
+        }
+    }
+
+    static void flushTerrainPerf() {
+        if (reportedRefreshCount == refreshCount) return;
+        long now = System.nanoTime();
+        if (now < nextTerrainReport) return;
+        nextTerrainReport = now + 250000000L;
+        reportedRefreshCount = refreshCount;
+        ModTouch.reportToWeb("terrain-perf:" + refreshCount + "," + refreshNs + "," + peakRefreshNs
+                + "," + stripPasses + "," + fullRedraws + "," + terrainTiles);
+    }
+
+    /** Reuse the game's strip renderer for short touch scrolls, including diagonal ones. */
+    public static void drawTerrain(f g) {
+        if (touchRefresh != g || g.mb_Q != 28) {
+            g.modDrawTerrain();
+            return;
+        }
+        int dx = g.af, dy = g.ag;
+        int horizontal = Math.abs(dx), vertical = Math.abs(dy);
+        int steps = horizontal + vertical;
+        int profile = terrainProfiling;
+        if (steps <= 1 && profile == 0) {
+            g.modDrawTerrain();
+            return;
+        }
+        int tiles = horizontal * g.mb_P + vertical * g.mb_O;
+        int fullTiles = g.mb_O * g.mb_P;
+        int col = g.mb_I, row = g.mb_K;
+        int oldCol = col - dx, oldRow = row - dy;
+        boolean inBounds = Math.min(col, oldCol) >= 0 && Math.max(col, oldCol) <= maxCameraCol(g)
+                && Math.min(row, oldRow) >= 0 && Math.max(row, oldRow) <= maxCameraRow(g);
+        // The native renderer scrolls along one axis per pass. Widen its strips
+        // for larger deltas so diagonal scrolls need at most two buffer copies each way.
+        if (profile != 2 && steps > 1 && tiles * 2 <= fullTiles && inBounds
+                && !g.A && !g.s && !g.modTerrainDirty()) {
+            stripDx = dx;
+            stripDy = dy;
+            try {
+                if (dx != 0) {
+                    g.mb_K = oldRow;
+                    g.ag = 0;
+                    g.modDrawTerrain();
+                }
+                if (dy != 0) {
+                    g.mb_K = row;
+                    g.af = 0;
+                    g.ag = dy;
+                    g.modDrawTerrain();
+                }
+            } finally {
+                g.mb_K = row;
+                g.af = g.ag = 0;
+                stripDx = stripDy = 0;
+            }
+            if (profile != 0) {
+                stripPasses += (dx == 0 || dy == 0) ? 1 : 2;
+                terrainTiles += tiles;
+            }
+            return;
+        }
+        if (profile != 0) {
+            if (g.A || !inBounds || (steps > 0 && (g.s || steps > 1))) {
+                fullRedraws++;
+                terrainTiles += fullTiles;
+            } else if (steps == 1) {
+                stripPasses++;
+                terrainTiles += tiles;
+            }
+            // The native dirty-tile pass is sparse, so it is excluded from terrainTiles.
+        }
+        g.modDrawTerrain();
+    }
+
+    public static void drawExposedColumns(f g) {
+        if (stripDx == 0) {
+            g.modDrawTerrainTiles();
+            return;
+        }
+        int left = stripDx > 0 ? g.mb_O - stripDx : 0;
+        g.modDrawTerrainTiles(left, 0, left + Math.abs(stripDx) - 1, g.mb_P - 1);
+    }
+
+    public static void drawExposedRows(f g) {
+        if (stripDy == 0) {
+            g.modDrawTerrainTiles();
+            return;
+        }
+        int top = stripDy > 0 ? g.mb_P - stripDy : 0;
+        g.modDrawTerrainTiles(0, top, g.mb_O - 1, top + Math.abs(stripDy) - 1);
     }
     public static int bufH() { return (rows0() + 3) * 16; }
     public static int a0H() { return bufH() + 160; }

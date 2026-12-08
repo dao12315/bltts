@@ -1,10 +1,4 @@
 export default {
-    async Java_pl_zb3_freej2me_bridge_media_MidiBridge_getMidiPlayer(lib) {
-        if (window.__libmidiReady) {
-            await window.__libmidiReady;
-        }
-        return window.libmidi.midiPlayer;
-    },
     async Java_pl_zb3_freej2me_bridge_media_MidiBridge_midiSetSequence(lib, player, sequence) {
         if (sequence) {
             await player.setSequence(sequence.buffer);

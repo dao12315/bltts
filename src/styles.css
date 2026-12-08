@@ -252,6 +252,62 @@ body {
   width: 100%;
 }
 
+.game-display {
+  position: relative;
+  flex: none;
+}
+
+.game-hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 10px;
+  min-width: min(100%, calc(240px * var(--display-scale, 1)));
+  min-height: max(26px, calc(var(--resource-height, 22px) * var(--display-scale, 1)));
+  max-width: 100%;
+  margin: 0;
+  padding: 3px 9px;
+  overflow: hidden;
+  border: 1px solid #655740;
+  border-radius: 4px 4px 8px 4px;
+  background: #211e16;
+  color: #fff4d6;
+  font-size: clamp(12px, 2.9vw, 15px);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.game-hud[hidden],
+.has-modern-menu .game-hud {
+  display: none;
+}
+
+.game-hud div {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.game-hud dd {
+  margin: 0;
+}
+
+.game-hud-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .has-menu-landscape {
   background-color: #283d29;
   background-image: url('/menu-jungle.jpg'), url('/menu-jungle.jpg');
@@ -559,7 +615,7 @@ body {
 
 .game-stock {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: clamp(8px, 2vw, 18px);
   width: 100%;
   margin: 0;
@@ -593,10 +649,10 @@ body {
 
 #j2me-display {
   display: block;
+  width: 100%;
+  height: 100%;
   background: #000;
-  image-rendering: -moz-crisp-edges;
   image-rendering: pixelated;
-  image-rendering: crisp-edges;
   border-radius: 4px;
   touch-action: none;
   outline: none;

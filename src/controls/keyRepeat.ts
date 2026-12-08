@@ -1,5 +1,5 @@
 export interface QueuedEvent {
-  kind: 'keydown' | 'keyup' | 'pointerpressed' | 'pointerdragged' | 'pointerreleased' | 'player-eom' | 'player-video-frame';
+  kind: 'keydown' | 'keyup' | 'pointerpressed' | 'pointerdragged' | 'pointerreleased' | 'player-eom' | 'player-video-frame' | 'visibility';
   args?: [number, number, boolean, boolean];
   x?: number;
   y?: number;

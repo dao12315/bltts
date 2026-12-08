@@ -457,6 +457,35 @@ public class PatchScreen {
         addTouchBridge(cf, "modTouchDrawRow", "b", "(III)V", new byte[]{0x1B, 0x1C, 0x1D});
         addTouchBridge(cf, "modTouchSelectBox", "aF", "()V", new byte[0]);
         addTouchBridge(cf, "modTouchRefreshQuickbar", "ai", "()V", new byte[0]);
+        addTouchBridge(cf, "modDrawTerrain", "n", "()V", new byte[0]);
+        int pendingPaint = cf.findFieldref("f", "z", "Z");
+        cf.addMethod(0x0001, "modAcknowledgePaint", "()V", 2, 1, new byte[]{
+            0x2A, 0x03, (byte) 0xB5, (byte) (pendingPaint >>> 8), (byte) pendingPaint, (byte) 0xB1
+        });
+        cf.patchCall("l", "()V", 6, 0xB6, "javax/microedition/lcdui/Canvas.repaint:()V",
+                "ModFps", "repaint", "(Lf;)V");
+        addTouchBridge(cf, "modDrawTerrainTiles", "o", "()V", new byte[0]);
+        ByteArrayOutputStream tileRange = new ByteArrayOutputStream();
+        String[] tileBounds = {"aj", "ak", "al", "am"};
+        for (int i = 0; i < tileBounds.length; i++) {
+            int field = cf.findFieldref("f", tileBounds[i], "I");
+            tileRange.write(0x2A); // aload_0
+            tileRange.write(0x15); // iload
+            tileRange.write(i + 1);
+            tileRange.write(0xB5); // putfield
+            tileRange.write(field >>> 8);
+            tileRange.write(field & 255);
+        }
+        int drawTiles = cf.findMethodref("f", "o", "()V");
+        tileRange.write(new byte[]{0x2A, (byte) 0xB7, (byte) (drawTiles >>> 8), (byte) drawTiles, (byte) 0xB1});
+        cf.addMethod(0x0001, "modDrawTerrainTiles", "(IIII)V", 2, 5, tileRange.toByteArray());
+        int dirtyTiles = cf.findFieldref("f", "B", "Z");
+        int dirtyRows = cf.findFieldref("f", "C", "Z");
+        cf.addMethod(0x0001, "modTerrainDirty", "()Z", 2, 1, new byte[]{
+            0x2A, (byte) 0xB4, (byte) (dirtyTiles >>> 8), (byte) dirtyTiles,
+            0x2A, (byte) 0xB4, (byte) (dirtyRows >>> 8), (byte) dirtyRows,
+            (byte) 0x80, (byte) 0xAC // ior, ireturn
+        });
         int placement = cf.findFieldref("f", "s", "I");
         cf.addMethod(0x0001, "modTouchPlacement", "()I", 1, 1, new byte[]{
             0x2A, (byte) 0xB4, (byte) (placement >>> 8), (byte) placement, (byte) 0xAC
@@ -574,10 +603,13 @@ public class PatchScreen {
         cf.patchCode3("origPaint", "(" + GFX + ")V", 712, 0x11, "240", "w", "()I");
 
         // m(), n()
+        cf.patchCode3("m", "()V", 25, 0xB7, "f.n:()V", "drawTerrain", "(Lf;)V");
         cf.patchCode3("m", "()V", 271, 0x11, "320", "h", "()I");
         cf.patchCode3("m", "()V", 291, 0xB6, "f.a:(III)V", "drawSpriteRepeatW", "(Lf;III)V");
         cf.patchCode3("n", "()V", 1, 0xB4, "f.ag:I", "prepareTerrainScroll", "(Lf;)I");
         cf.patchCode3("n", "()V", 160, 0x11, "264", "bufW", "()I");
+        cf.patchCode3("n", "()V", 239, 0xB7, "f.o:()V", "drawExposedColumns", "(Lf;)V");
+        cf.patchCode3("n", "()V", 301, 0xB7, "f.o:()V", "drawExposedRows", "(Lf;)V");
         cf.patchCode3("n", "()V", 454, 0x11, "264", "bufW", "()I");
 
         // a(BII) -> HUD fill + panel centering + right-anchored softkeys

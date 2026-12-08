@@ -104,8 +104,14 @@ export interface GameInfo {
   food: number;
   wood: number;
   stone: number;
+  bones: number;
   population: number;
   capacity: number;
+  resourceHeight: number;
+}
+
+function runtimeUrl(subpath: string): string {
+  return new URL(`${import.meta.env.BASE_URL || '/'}runtime/${subpath}`, location.origin).href;
 }
 
 const PRELOAD_RESOURCES: Record<string, number[]> = {
@@ -171,6 +177,9 @@ export class J2meRuntime {
 
   private appId = '';
   private midiCtx: AudioContext | null = null;
+  private midiGain: GainNode | null = null;
+  private midiReady: Promise<EventTarget> | null = null;
+  private hidden = document.hidden;
   private muted = false;
   private canvasCtx: CanvasRenderingContext2D | null = null;
   private started = false;
@@ -212,9 +221,6 @@ export class J2meRuntime {
     });
 
     try {
-      const baseHref = import.meta.env.BASE_URL || '/';
-      const runtimeUrl = (subpath: string) => new URL(`${baseHref}runtime/${subpath}`, location.origin).href;
-
       this.options.onStatus({
         phase: 'loading-cheerpj',
         message: 'Đang tải CheerpJ WASM & thư viện cầu nối...',
@@ -223,7 +229,6 @@ export class J2meRuntime {
 
       const [
         libMediaMod,
-        libMidiMod,
         canvasFontNatives,
         canvasGraphicsNatives,
         gles2Natives,
@@ -232,7 +237,6 @@ export class J2meRuntime {
         midiBridgeNatives,
       ] = await Promise.all([
         import(/* @vite-ignore */ runtimeUrl('libmedia/libmedia.js')),
-        import(/* @vite-ignore */ runtimeUrl('libmidi/libmidi.js')),
         import(/* @vite-ignore */ runtimeUrl('libjs/libcanvasfont.js?v=3')),
         import(/* @vite-ignore */ runtimeUrl('libjs/libcanvasgraphics.js?v=3')),
         import(/* @vite-ignore */ runtimeUrl('libjs/libgles2.js')),
@@ -243,26 +247,7 @@ export class J2meRuntime {
       ]);
 
       const { LibMedia } = libMediaMod;
-      const { LibMidi, createUnlockingAudioContext } = libMidiMod;
-
-      // Initialize LibMidi asynchronously in the background so it never blocks CheerpJ boot
-      this.midiCtx = createUnlockingAudioContext() as AudioContext;
-      const libmidi = new LibMidi(this.midiCtx);
-      window.libmidi = libmidi;
-      window.__libmidiReady = libmidi
-        .init()
-        .then(() => {
-          libmidi.midiPlayer.addEventListener('end-of-media', (e: any) => {
-            this.evtQueue.queueEvent({ kind: 'player-eom', player: e.target });
-          });
-          this.applyAudioMuteState();
-        })
-        .catch((err: unknown) => {
-          console.warn('LibMidi init warning (non-fatal):', err);
-        });
-
       const libmedia = new LibMedia();
-      libmedia.setMuted(this.muted);
       window.libmedia = libmedia;
       this.applyAudioMuteState();
 
@@ -274,7 +259,41 @@ export class J2meRuntime {
 
       const screenCtx = this.canvasCtx;
       const presenter = createFramePresenter(screenCtx, this.options.onFrame);
-      const drawImage = canvasGraphicsNatives.default.Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2;
+      const updateVisibility = () => {
+        this.hidden = document.hidden;
+        presenter.setPaused(this.hidden);
+        libmedia.setBackgroundPaused(this.hidden);
+        if (this.hidden) this.releaseAllForSourcePrefix('');
+        this.updateMidiSuspension();
+        // Wake the bridge even when there is no keyboard or pointer input.
+        this.evtQueue.queueEvent({ kind: 'visibility' }, event => event.kind === 'visibility');
+      };
+      updateVisibility();
+      document.addEventListener('visibilitychange', updateVisibility);
+      const terrainPerf = new URLSearchParams(location.search).get('terrainPerf');
+      const terrainPerfMode = terrainPerf === '1' ? 1 : terrainPerf === 'legacy' ? 2 : 0;
+      const bridgeStats = { drawCalls: 0, pixelReadbackCalls: 0, pixelsRead: 0 };
+      let terrainStats = { refreshes: 0, refreshTotalMs: 0, refreshMaxMs: 0, stripPasses: 0, fullRedraws: 0, terrainTiles: 0 };
+      const graphicsNatives = { ...canvasGraphicsNatives.default };
+      if (terrainPerfMode) {
+        for (const [name, native] of Object.entries(graphicsNatives)) {
+          if (/CanvasGraphics_(?:draw|fill|clearRect|putRGBAData)/.test(name)) {
+            graphicsNatives[name] = (...args: any[]) => {
+              bridgeStats.drawCalls++;
+              return (native as (...values: any[]) => unknown)(...args);
+            };
+          } else if (/_(?:getRGBAFromCtx|getRGBAFromBitmap)$/.test(name)) {
+            graphicsNatives[name] = (...args: any[]) => {
+              const [, , , , width, height] = args;
+              bridgeStats.pixelReadbackCalls++;
+              bridgeStats.pixelsRead += width * height;
+              return (native as (...values: any[]) => unknown)(...args);
+            };
+          }
+        }
+        window.gameTerrainPerf = () => ({ ...terrainStats, ...bridgeStats });
+      }
+      const drawImage = graphicsNatives.Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2;
       const onTitle = this.options.onTitle;
       const onIcon = this.options.onIcon;
       const onCanvasSize = this.options.onCanvasSize;
@@ -282,6 +301,8 @@ export class J2meRuntime {
 
       let cachedKeyEventCls: any = null;
       let cachedPointerEventCls: any = null;
+      let sendTerrainPerfMode = terrainPerfMode;
+      let javaHidden = false;
 
       await window.cheerpjInit({
         enableDebug: false,
@@ -299,11 +320,12 @@ export class J2meRuntime {
         },
         natives: {
           ...canvasFontNatives.default,
-          ...canvasGraphicsNatives.default,
+          ...graphicsNatives,
           ...gles2Natives.default,
           ...jsReferenceNatives.default,
           ...mediaBridgeNatives.default,
           ...midiBridgeNatives.default,
+          Java_pl_zb3_freej2me_bridge_media_MidiBridge_getMidiPlayer: () => this.loadMidi(),
           Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2: async (
             lib: any, target: CanvasRenderingContext2D, source: CanvasImageSource,
             sx: number, sy: number, dx: number, dy: number, width: number, height: number,
@@ -316,13 +338,14 @@ export class J2meRuntime {
                   width === screenCtx.canvas.width && height === screenCtx.canvas.height &&
                   width === source.width && height === source.height) {
                 presenter.queue(source);
+                if (terrainPerfMode) bridgeStats.drawCalls++;
                 return;
               }
               // Keep other screen writes in order, including rotated or partial blits.
               presenter.flush();
             }
             await drawImage(lib, target, source, sx, sy, dx, dy, width, height, flipY, withAlpha);
-            if (target === screenCtx) this.options.onFrame?.();
+            if (target === screenCtx && !this.hidden) this.options.onFrame?.();
           },
           Java_pl_zb3_freej2me_bridge_shell_Shell_setTitle: async (_lib: any, title: string) => {
             if (title) {
@@ -361,7 +384,16 @@ export class J2meRuntime {
               cachedPointerEventCls = await lib.pl.zb3.freej2me.bridge.shell.PointerEvent;
             }
 
+            if (javaHidden !== this.hidden) {
+              javaHidden = this.hidden;
+              await listener.pointerPressed(await new cachedPointerEventCls(-111, javaHidden ? 1 : 0));
+            }
             const evt = await this.evtQueue.waitForEvent();
+            if (evt.kind === 'visibility') return;
+            if (sendTerrainPerfMode) {
+              await listener.pointerPressed(await new cachedPointerEventCls(-110, sendTerrainPerfMode));
+              sendTerrainPerfMode = 0;
+            }
             if (evt.kind === 'keydown' && evt.args) {
               await listener.keyPressed(await new cachedKeyEventCls(...evt.args));
             } else if (evt.kind === 'keyup' && evt.args) {
@@ -399,13 +431,23 @@ export class J2meRuntime {
             } else if (msg === 'game-info:menu') this.options.onGameInfo?.(null);
             else if (msg.startsWith('game-info:')) {
               const fields = msg.slice('game-info:'.length).split(',').map(Number);
-              if (fields.length === 7 && fields.every(Number.isSafeInteger)) {
-                const [portraitHeight, inventoryTop, food, wood, stone, population, capacity] = fields;
-                this.options.onGameInfo?.({ portraitHeight, inventoryTop, food, wood, stone, population, capacity });
+              if (fields.length === 9 && fields.every(Number.isSafeInteger)) {
+                const [portraitHeight, inventoryTop, food, wood, stone, population, capacity, bones, resourceHeight] = fields;
+                this.options.onGameInfo?.({ portraitHeight, inventoryTop, food, wood, stone, population, capacity, bones, resourceHeight });
               }
             }
             else if (msg === 'frame-rate:30') presenter.setRate(30);
             else if (msg === 'frame-rate:60') presenter.setRate(60);
+            else if (msg.startsWith('terrain-perf:')) {
+              const values = msg.slice('terrain-perf:'.length).split(',').map(Number);
+              if (values.length === 6 && values.every(Number.isSafeInteger)) {
+                const [refreshes, totalNs, maxNs, stripPasses, fullRedraws, terrainTiles] = values;
+                terrainStats = {
+                  refreshes, refreshTotalMs: totalNs / 1e6, refreshMaxMs: maxNs / 1e6,
+                  stripPasses, fullRedraws, terrainTiles,
+                };
+              }
+            }
             else console.log('[FreeJ2ME]', msg);
           },
           Java_pl_zb3_freej2me_bridge_shell_Shell_sayObject: async (_lib: any, label: string, obj: unknown) => {
@@ -420,7 +462,7 @@ export class J2meRuntime {
         progress: 86,
       });
 
-      const cleanBase = baseHref.replace(/\/$/, '');
+      const cleanBase = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
       const cheerpjWebRoot = `/app${cleanBase}`;
 
       const [lib, pending] = await Promise.all([
@@ -521,20 +563,61 @@ export class J2meRuntime {
   }
 
   unlockAudio(): void {
-    if (this.midiCtx && this.midiCtx.state === 'suspended') {
-      void this.midiCtx.resume();
+    if (!this.hidden && this.midiCtx?.state === 'suspended') {
+      void this.midiCtx.resume().catch(() => {});
+    }
+  }
+
+  prepareMusic(): void {
+    void this.loadMidi().catch((error: unknown) => console.warn('LibMidi init failed:', error));
+  }
+
+  private loadMidi(): Promise<EventTarget> {
+    this.midiReady ??= this.initMidi().catch((error: unknown) => {
+      void this.midiCtx?.close().catch(() => {});
+      this.midiCtx = this.midiGain = this.midiReady = null;
+      throw error;
+    });
+    return this.midiReady;
+  }
+
+  private async initMidi(): Promise<EventTarget> {
+    // Create the context synchronously when called directly from a music control.
+    const context = new AudioContext();
+    this.midiCtx = context;
+    const gain = context.createGain();
+    this.midiGain = gain;
+    gain.connect(context.destination);
+    this.applyAudioMuteState();
+    this.updateMidiSuspension();
+    const { LibMidi } = await import(/* @vite-ignore */ runtimeUrl('libmidi/libmidi.js'));
+    const midi = new LibMidi(context, gain);
+    await midi.init();
+    const player: EventTarget = midi.midiPlayer;
+    player.addEventListener('end-of-media', event => {
+      this.evtQueue.queueEvent({ kind: 'player-eom', player: event.target });
+    });
+    return player;
+  }
+
+  private updateMidiSuspension(): void {
+    const context = this.midiCtx;
+    if (context) {
+      void (this.hidden ? context.suspend() : context.resume()).catch(() => {});
     }
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.applyAudioMuteState();
+    if (!muted) {
+      this.prepareMusic();
+      this.unlockAudio();
+    }
   }
 
   private applyAudioMuteState(): void {
-    if (window.libmidi?.midiPlayer) {
-      window.libmidi.midiPlayer.volume = this.muted ? 0 : 1;
-    }
+    if (this.midiGain) this.midiGain.gain.value = this.muted ? 0 : 1;
     if (window.libmedia?.setMuted) {
       window.libmedia.setMuted(this.muted);
     }

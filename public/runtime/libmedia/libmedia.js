@@ -5,6 +5,7 @@ export class LibMedia {
     constructor() {
         this.players = new Set();
         this.muted = false;
+        this.backgroundPaused = false;
     }
 
     async init() {
@@ -15,6 +16,15 @@ export class LibMedia {
         this.muted = !!muted;
         for (const player of this.players) {
             player.setGlobalMuted(this.muted);
+        }
+    }
+
+    setBackgroundPaused(paused) {
+        if (this.backgroundPaused === paused) return;
+        this.backgroundPaused = paused;
+        for (const player of this.players) {
+            if (paused) player.mediaElement.pause();
+            else if (player.playRequested) void player.play();
         }
     }
 
@@ -93,6 +103,7 @@ export class MediaPlayer extends EventTarget {
     constructor(owner = null) {
         super();
         this._owner = owner;
+        this.playRequested = false;
 
         // Create a MediaSource and a hidden video element.
 
@@ -117,6 +128,7 @@ export class MediaPlayer extends EventTarget {
 
         // Listen for media ending to dispatch an event.
         this.mediaElement.addEventListener("ended", () => {
+            this.playRequested = false;
             this.stopFrameDisplay();
             this.dispatchEvent(new Event("end-of-media"));
         });
@@ -233,11 +245,13 @@ export class MediaPlayer extends EventTarget {
     }
 
     async play() {
+        this.playRequested = true;
+        if (this._owner?.backgroundPaused) return;
         this.mediaElement.muted = !!(this._owner && this._owner.muted);
         try {
             await this.mediaElement.play();
         } catch(e) {
-            if (e.name == 'NotAllowedError') {
+            if (e.name === 'NotAllowedError' && this.playRequested && !this._owner?.backgroundPaused) {
                 console.log('playing muted');
                 this.mediaElement.muted = true;
                 unlockMediaElement(this.mediaElement, this._owner);
@@ -252,6 +266,7 @@ export class MediaPlayer extends EventTarget {
     }
 
     pause() {
+        this.playRequested = false;
         this.mediaElement.pause();
     }
 
@@ -310,6 +325,8 @@ export class MediaPlayer extends EventTarget {
     }
 
     close() {
+        this.pause();
+        this.stopFrameDisplay();
         if (this._owner) {
             this._owner.players.delete(this);
         }

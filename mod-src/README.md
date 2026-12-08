@@ -34,6 +34,32 @@ java -cp /tmp/mapgen PassabilityAudit 5 && java -cp /tmp/mapgen MapValidator 2
 `TileRules.java` holds the tile adjacencies seen in the 12 original maps; it is reference data and no longer used
 by the generator or the validator.
 
+## Terrain scroll profiling
+
+Open the web player with `?terrainPerf=1`, pan the map, then run `gameTerrainPerf()` in the browser console.
+Use `?terrainPerf=legacy` to repeat the same drag with the original full redraw behavior for diagonal and multi-tile
+scrolls. The game reports cumulative `modRefreshMap()` calls during touch pan, total and maximum time in milliseconds,
+strip passes, full redraws and scheduled terrain tiles. The browser counts drawing commands, pixel readbacks and
+pixels read across the session. Take snapshots before and after each gesture to isolate its bridge activity.
+
+## Pixel-art palettes
+
+`pi0` and `pi9` in the game JAR contain the tuned shoreline, foliage and unit palettes. The palette tool changes
+PNG palette entries in place, preserving the indexed pixels, transparent areas and sprite coordinates. The regular
+JAR build keeps these packs. To regenerate them from an original JAR with JDK 17 or newer, run:
+
+```bash
+java mod-src/tools/TuneSpritePalette.java path/to/original.jar out/palettes
+jar uf public/bolac109.jar -C out/palettes pi0 -C out/palettes pi9
+bash mod-src/build-jar.sh
+```
+
+## Web audio and background tabs
+
+The MIDI engine loads on the first MIDI request or when the player explicitly enables sound. While the tab is
+hidden, the emulator limits regular Java repaint requests to one per second, pauses LCD presentation and
+suspends audio. Game logic and the existing local and cloud save flows continue independently of rendering.
+
 ## Online saves (Vercel)
 
 Players sign up in the settings panel (`api/register.js`), sign in (`api/login.js`) and sync their save bundle,

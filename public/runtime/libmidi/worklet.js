@@ -125,10 +125,13 @@ class Bootstrap extends AudioWorkletProcessor {
     process() {}
 
     async init(module) {
-        glue = new Glue();
-        await glue.init(module);
-
-        this.port.postMessage({ok: true});
+        try {
+            glue = new Glue();
+            await glue.init(module);
+            this.port.postMessage({ok: true});
+        } catch (error) {
+            this.port.postMessage({ok: false, error: String(error)});
+        }
     }
 }
 

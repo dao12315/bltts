@@ -134,7 +134,16 @@ appRoot.innerHTML = `
 
       <div class="screen-bezel" id="screen-bezel">
         <div class="canvas-holder has-menu-landscape" id="canvas-holder">
-          <canvas id="j2me-display" width="240" height="320" tabindex="0"></canvas>
+          <div class="game-display" id="game-display">
+            <canvas id="j2me-display" width="240" height="320" tabindex="0"></canvas>
+            <dl class="game-hud" aria-label="Tài nguyên hiện có" hidden>
+              <div><dt><span aria-hidden="true">👥</span><span class="game-hud-label">Dân số</span></dt><dd data-stock="population"></dd></div>
+              <div><dt><span aria-hidden="true">🍖</span><span class="game-hud-label">Thức ăn</span></dt><dd data-stock="food"></dd></div>
+              <div><dt><span aria-hidden="true">🪵</span><span class="game-hud-label">Gỗ</span></dt><dd data-stock="wood"></dd></div>
+              <div><dt><span aria-hidden="true">🪨</span><span class="game-hud-label">Đá</span></dt><dd data-stock="stone"></dd></div>
+              <div><dt><span aria-hidden="true">🦴</span><span class="game-hud-label">Xương</span></dt><dd data-stock="bones"></dd></div>
+            </dl>
+          </div>
           <div class="game-info-tools" hidden>
             <button type="button" class="tad-btn" data-game-info="character" hidden>Nhân vật</button>
             <button type="button" class="tad-btn" data-game-info="warehouse">Kho</button>
@@ -161,10 +170,11 @@ appRoot.innerHTML = `
           <div class="game-info-content">
             <h2 id="game-info-title"></h2>
             <dl class="game-stock" hidden>
-              <div><dt>Thức ăn</dt><dd></dd></div>
-              <div><dt>Gỗ</dt><dd></dd></div>
-              <div><dt>Đá</dt><dd></dd></div>
-              <div><dt>Dân số</dt><dd></dd></div>
+              <div><dt>Thức ăn</dt><dd data-stock="food"></dd></div>
+              <div><dt>Gỗ</dt><dd data-stock="wood"></dd></div>
+              <div><dt>Đá</dt><dd data-stock="stone"></dd></div>
+              <div><dt>Xương</dt><dd data-stock="bones"></dd></div>
+              <div><dt>Dân số</dt><dd data-stock="population"></dd></div>
             </dl>
             <canvas class="game-info-panel" width="240" height="48" role="img" hidden></canvas>
             <div class="game-character-stack" hidden>
@@ -295,6 +305,7 @@ document.documentElement.style.setProperty('--pad-opacity', String(padOpacity));
 
 const canvas = document.getElementById('j2me-display') as HTMLCanvasElement;
 const canvasHolder = document.getElementById('canvas-holder') as HTMLElement;
+const gameDisplay = document.getElementById('game-display') as HTMLElement;
 const gameInfoDialog = document.getElementById('game-info-dialog') as HTMLDialogElement;
 const gameInfo = bindGameInfo(canvasHolder, canvas, gameInfoDialog);
 const stageWrapper = document.getElementById('stage-wrapper') as HTMLElement;
@@ -342,13 +353,25 @@ function fitCanvasToBezel(): void {
   const cw = canvas.width || 240;
   const ch = canvas.height || 320;
   document.documentElement.style.setProperty('--game-aspect', `${cw} / ${ch}`);
-  const availW = canvasHolder.clientWidth;
-  const availH = canvasHolder.clientHeight;
-  if (availW <= 0 || availH <= 0) return;
+  const bounds = canvasHolder.getBoundingClientRect();
+  if (bounds.width <= 0 || bounds.height <= 0) return;
 
-  const scale = Math.min(availW / cw, availH / ch);
-  canvas.style.width = `${Math.max(1, Math.floor(cw * scale))}px`;
-  canvas.style.height = `${Math.max(1, Math.floor(ch * scale))}px`;
+  const dpr = window.devicePixelRatio || 1;
+  const fit = Math.min(bounds.width / cw, bounds.height / ch);
+  const integerScale = Math.floor(fit * dpr) / dpr;
+  // Snap when this keeps most of the available display area on each axis.
+  const scale = integerScale >= fit * 0.85 ? integerScale : fit;
+  const width = cw * scale;
+  const height = ch * scale;
+  const left = bounds.left + (bounds.width - width) / 2;
+  const top = bounds.top + (bounds.height - height) / 2;
+  // A centered canvas can start on a half device pixel even at an integer scale.
+  const snapOffset = (position: number) => Math.round(position * dpr) / dpr - position;
+  gameDisplay.style.width = `${width}px`;
+  gameDisplay.style.height = `${height}px`;
+  gameDisplay.style.left = `${snapOffset(left)}px`;
+  gameDisplay.style.top = `${snapOffset(top)}px`;
+  gameDisplay.style.setProperty('--display-scale', String(scale));
   canvasHolder.style.setProperty('--menu-landscape-size', `${840 * scale}px ${472 * scale}px`);
 }
 
