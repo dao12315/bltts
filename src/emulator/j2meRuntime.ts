@@ -1,5 +1,6 @@
 import { ACTION_META_MAP } from '../controls/keymap';
 import { EventQueue, KeyRepeatManager } from '../controls/keyRepeat';
+import { createFramePresenter } from './framePresenter';
 import type { EmulatorStatus, J2meAction, QualityMode, ScreenRatioMode } from '../types';
 import { base64ToUint8, consumePendingImport, discoverRmsRecordNames } from './saveManager';
 
@@ -245,6 +246,8 @@ export class J2meRuntime {
       });
 
       const screenCtx = this.canvasCtx;
+      const presenter = createFramePresenter(screenCtx);
+      const drawImage = canvasGraphicsNatives.default.Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2;
       const onTitle = this.options.onTitle;
       const onIcon = this.options.onIcon;
       const onCanvasSize = this.options.onCanvasSize;
@@ -274,6 +277,25 @@ export class J2meRuntime {
           ...jsReferenceNatives.default,
           ...mediaBridgeNatives.default,
           ...midiBridgeNatives.default,
+          Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2: async (
+            lib: any, target: CanvasRenderingContext2D, source: CanvasImageSource,
+            sx: number, sy: number, dx: number, dy: number, width: number, height: number,
+            flipY: boolean, withAlpha: boolean,
+          ) => {
+            if (target === screenCtx) {
+              // FreeJ2ME's final blit copies the completed LCD canvas in one call.
+              if (source instanceof HTMLCanvasElement && source !== screenCtx.canvas &&
+                  !flipY && withAlpha && sx === 0 && sy === 0 && dx === 0 && dy === 0 &&
+                  width === screenCtx.canvas.width && height === screenCtx.canvas.height &&
+                  width === source.width && height === source.height) {
+                presenter.queue(source);
+                return;
+              }
+              // Keep other screen writes in order, including rotated or partial blits.
+              presenter.flush();
+            }
+            await drawImage(lib, target, source, sx, sy, dx, dy, width, height, flipY, withAlpha);
+          },
           Java_pl_zb3_freej2me_bridge_shell_Shell_setTitle: async (_lib: any, title: string) => {
             if (title) {
               document.title = `${title} — Web J2ME`;
@@ -291,6 +313,7 @@ export class J2meRuntime {
           },
           Java_pl_zb3_freej2me_bridge_shell_Shell_getScreenCtx: async () => screenCtx,
           Java_pl_zb3_freej2me_bridge_shell_Shell_setCanvasSize: async (_lib: any, width: number, height: number) => {
+            presenter.reset();
             screenCtx.canvas.width = width;
             screenCtx.canvas.height = height;
             screenCtx.imageSmoothingEnabled = false;
@@ -337,6 +360,8 @@ export class J2meRuntime {
           Java_pl_zb3_freej2me_bridge_shell_Shell_say: async (_lib: any, msg: string) => {
             const touchControls = /^touch-controls:(\d+)$/.exec(msg);
             if (touchControls) this.options.onTouchControls?.(Number(touchControls[1]));
+            else if (msg === 'frame-rate:30') presenter.setRate(30);
+            else if (msg === 'frame-rate:60') presenter.setRate(60);
             else console.log('[FreeJ2ME]', msg);
           },
           Java_pl_zb3_freej2me_bridge_shell_Shell_sayObject: async (_lib: any, label: string, obj: unknown) => {

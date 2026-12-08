@@ -41,14 +41,15 @@ public final class ModTouch {
     private static int lastMenuY;
     private static int downCamPxX;
     private static int downCamPxY;
-    private static int targetCamPxX;
-    private static int targetCamPxY;
+    private static double targetCamPxX;
+    private static double targetCamPxY;
     private static int lastDragX;
     private static int lastDragY;
-    private static long lastDragMs;
-    private static float velX;
-    private static float velY;
-    private static boolean inertiaActive;
+    private static long lastDragNanos;
+    private static long inertiaNanos;
+    private static double velX;
+    private static double velY;
+    private static volatile boolean inertiaActive;
     private static boolean holdCamValid;
     private static int holdCol;
     private static int holdRow;
@@ -82,6 +83,10 @@ public final class ModTouch {
 
     public static boolean isDraggingPan() {
         return draggingPan || panDirty || inertiaActive;
+    }
+
+    static boolean hasPendingPan() {
+        return panDirty || inertiaActive;
     }
 
     private static boolean isInGame(f g) {
@@ -146,6 +151,7 @@ public final class ModTouch {
             boxSelectMode = boxSelecting = false;
             return;
         }
+        ModFps.beforeGameTick(g);
         if (!isPlacing(g)) previewCol = previewRow = -1;
         if (!pendingActions.isEmpty()) applyAction(g, pendingActions.remove(0));
     }
@@ -192,23 +198,26 @@ public final class ModTouch {
         g.repaint();
     }
 
-    private static float clampF(float v, float lo, float hi) {
+    private static double clampDouble(double v, double lo, double hi) {
         return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    private static void stopInertia() {
+        velX = velY = 0;
+        inertiaActive = false;
     }
 
     private static synchronized void beginPan(f g, int x, int y) {
         // The next stroke can start before the game consumes the previous release.
         boolean queued = (panDirty || inertiaActive) && panOwner == g;
-        downCamPxX = queued ? targetCamPxX : g.mb_I * 22 - g.ad;
-        downCamPxY = queued ? targetCamPxY : g.mb_K * 16 - g.ae;
+        downCamPxX = queued ? (int) Math.round(targetCamPxX) : g.mb_I * 22 - g.ad;
+        downCamPxY = queued ? (int) Math.round(targetCamPxY) : g.mb_K * 16 - g.ae;
         targetCamPxX = downCamPxX;
         targetCamPxY = downCamPxY;
         lastDragX = x;
         lastDragY = y;
-        lastDragMs = System.currentTimeMillis();
-        velX = 0f;
-        velY = 0f;
-        inertiaActive = false;
+        lastDragNanos = System.nanoTime();
+        stopInertia();
         panOwner = g;
         draggingPan = false;
     }
@@ -219,26 +228,31 @@ public final class ModTouch {
         int maxPxY = ModScreen.maxCameraRow(g) * 16;
         int nextPxX = clamp(downCamPxX - (x - downX) * 11 / 10, 0, maxPxX);
         int nextPxY = clamp(downCamPxY - (y - downY) * 11 / 10, 0, maxPxY);
-        long now = System.currentTimeMillis();
+        long now = System.nanoTime();
+        boolean alreadyPending = hasPendingPan();
         if (held) {
-            long dt = now - lastDragMs;
-            if (dt > 0 && dt < 160) {
-                float scale = 16f / (float) dt;
-                float ivx = clampF(-((x - lastDragX) * 1.1f) * scale, -24f, 24f);
-                float ivy = clampF(-((y - lastDragY) * 1.1f) * scale, -24f, 24f);
-                velX = velX * 0.45f + ivx * 0.55f;
-                velY = velY * 0.45f + ivy * 0.55f;
+            if (x != lastDragX || y != lastDragY) {
+                double ms = (now - lastDragNanos) / 1000000.0;
+                if (ms > 0 && ms < 160) {
+                    double scale = 16.0 / ms;
+                    double weight = 1 - Math.pow(0.45, ms / 16.0);
+                    double vx = clampDouble(-(x - lastDragX) * 1.1 * scale, -24, 24);
+                    double vy = clampDouble(-(y - lastDragY) * 1.1 * scale, -24, 24);
+                    velX += (vx - velX) * weight;
+                    velY += (vy - velY) * weight;
+                } else {
+                    velX = velY = 0;
+                }
+                lastDragX = x;
+                lastDragY = y;
+                lastDragNanos = now;
             }
-            lastDragX = x;
-            lastDragY = y;
-            lastDragMs = now;
         } else {
-            if (now - lastDragMs < 110 && (Math.abs(velX) + Math.abs(velY)) >= 2.2f) {
+            if (now - lastDragNanos < 110000000L && (Math.abs(velX) + Math.abs(velY)) >= 2.2) {
+                inertiaNanos = now;
                 inertiaActive = true;
             } else {
-                velX = 0f;
-                velY = 0f;
-                inertiaActive = false;
+                stopInertia();
             }
         }
         boolean changed = nextPxX != targetCamPxX || nextPxY != targetCamPxY;
@@ -250,20 +264,19 @@ public final class ModTouch {
         if (changed || nextPxX != curPxX || nextPxY != curPxY) {
             panDirty = true;
         }
+        if (!alreadyPending && hasPendingPan()) ModFps.wakeForPan();
     }
 
     public static synchronized void cancelPan() {
         panOwner = null;
         draggingPan = false;
         panDirty = false;
-        inertiaActive = false;
-        velX = 0f;
-        velY = 0f;
+        stopInertia();
         holdCamValid = false;
     }
 
     /** Only the game thread changes the camera and rebuilds the map buffers. */
-    public static boolean applyPendingPan(f g) {
+    static boolean applyPendingPan(f g, long now, boolean repaint) {
         boolean tileChanged = false;
         synchronized (ModTouch.class) {
             if (g == null) return false;
@@ -274,18 +287,19 @@ public final class ModTouch {
             if (inertiaActive && !draggingPan && panOwner == g) {
                 int maxPxX = ModScreen.maxCameraCol(g) * 22;
                 int maxPxY = ModScreen.maxCameraRow(g) * 16;
-                int nextPxX = clamp(Math.round(targetCamPxX + velX), 0, maxPxX);
-                int nextPxY = clamp(Math.round(targetCamPxY + velY), 0, maxPxY);
-                if (nextPxX == targetCamPxX) velX = 0f;
-                if (nextPxY == targetCamPxY) velY = 0f;
-                targetCamPxX = nextPxX;
-                targetCamPxY = nextPxY;
-                velX *= 0.82f;
-                velY *= 0.82f;
-                if (Math.abs(velX) < 0.7f && Math.abs(velY) < 0.7f) {
-                    velX = 0f;
-                    velY = 0f;
-                    inertiaActive = false;
+                double elapsedSteps = Math.max(0, now - inertiaNanos) / 16000000.0;
+                inertiaNanos = Math.max(inertiaNanos, now);
+                // Integrate the same decay over elapsed time at either render rate.
+                double decay = Math.pow(0.82, elapsedSteps);
+                double distance = (1 - decay) / (1 - 0.82);
+                targetCamPxX = clampDouble(targetCamPxX + velX * distance, 0, maxPxX);
+                targetCamPxY = clampDouble(targetCamPxY + velY * distance, 0, maxPxY);
+                velX *= decay;
+                velY *= decay;
+                if ((targetCamPxX == 0 && velX < 0) || (targetCamPxX == maxPxX && velX > 0)) velX = 0;
+                if ((targetCamPxY == 0 && velY < 0) || (targetCamPxY == maxPxY && velY > 0)) velY = 0;
+                if (Math.abs(velX) < 0.7 && Math.abs(velY) < 0.7) {
+                    stopInertia();
                 }
                 panDirty = true;
             }
@@ -293,8 +307,8 @@ public final class ModTouch {
             panDirty = false;
             int maxPxX = ModScreen.maxCameraCol(g) * 22;
             int maxPxY = ModScreen.maxCameraRow(g) * 16;
-            int px = clamp(targetCamPxX, 0, maxPxX);
-            int py = clamp(targetCamPxY, 0, maxPxY);
+            int px = clamp((int) Math.round(targetCamPxX), 0, maxPxX);
+            int py = clamp((int) Math.round(targetCamPxY), 0, maxPxY);
             int col = px / 22;
             int row = py / 16;
             int newAd = -(px % 22);
@@ -321,8 +335,10 @@ public final class ModTouch {
         if (tileChanged) {
             g.modRefreshMap();
         }
-        g.repaint();
-        g.serviceRepaints();
+        if (repaint) {
+            g.repaint();
+            g.serviceRepaints();
+        }
         return true;
     }
 
@@ -375,7 +391,7 @@ public final class ModTouch {
             }
         } else if (ModTouchMenu.isConfirmation(g)) {
             controls |= IS_CONFIRMATION;
-            if (g.mb_Q == 16) controls |= IS_SOUND_PROMPT;
+            if (g.mb_Q == 16 && g.v == 59) controls |= IS_SOUND_PROMPT;
         } else if (isMapMessage(g)) {
             controls |= IS_MAP_MESSAGE;
         }

@@ -50,6 +50,7 @@ public class f {
     int B, C, D, E;
     int q;
     int Y;
+    int v;
     int n, mb_W;
     boolean k;
 
