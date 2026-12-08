@@ -10,7 +10,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir -p "$WORK/game" "$WORK/stubs" "$WORK/out"
-(cd "$WORK/game" && jar xf "$JAR" CustomMapBridge.class CustomMapBridgeRaw.class CustomMapGen.class CustomMapConfig.class d.class e.class f.class MenuViewport.class ModSpeed.class TextLayout.class tribes.class 2>/dev/null || true)
+(cd "$WORK/game" && jar xf "$JAR" CustomMapBridge.class CustomMapBridgeRaw.class CustomMapGen.class CustomMapConfig.class CustomMapMenu.class d.class e.class f.class MenuViewport.class ModSpeed.class TextLayout.class tribes.class 2>/dev/null || true)
 
 # The original bytecode bridge is kept as CustomMapBridgeRaw; create it on the first build only.
 if [ ! -f "$WORK/game/CustomMapBridgeRaw.class" ]; then
@@ -31,17 +31,22 @@ java "$ROOT/mod-src/tools/PatchScreen.java" "$WORK/game" "$WORK/out"
 SOURCES=(
   "$SRC/CustomMapBridge.java" "$SRC/CustomMapTerrain.java" "$SRC/MapGenerator.java" "$SRC/GenParams.java"
   "$SRC/GeneratedMap.java" "$SRC/HabitatTable.java" "$SRC/WangTiles.java" "$SRC/ModFps.java" "$SRC/ModTouch.java" "$SRC/ModScreen.java"
+  "$SRC/ModTouchMenu.java"
 )
-javac --release 8 -nowarn -d "$WORK/stubs" \
+javac --release 8 -encoding UTF-8 -nowarn -d "$WORK/stubs" \
   "$ROOT/mod-src/stubs/javax/microedition/lcdui/Canvas.java" \
   "$ROOT/mod-src/stubs/javax/microedition/lcdui/Graphics.java" \
   "$ROOT/mod-src/stubs/javax/microedition/lcdui/Image.java" \
   "$ROOT/mod-src/stubs/f.java"
-javac --release 8 -nowarn -cp "$WORK/stubs:$WORK/out:$WORK/game" -d "$WORK/out" "${SOURCES[@]}" 2>&1 \
-  || javac --release 8 -nowarn -cp "$WORK/stubs;$WORK/out;$WORK/game" -d "$WORK/out" "${SOURCES[@]}"
+CLASSPATH="$WORK/stubs:$WORK/out:$JAR"
+if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
+  CLASSPATH="$(cygpath -w "$WORK/stubs");$(cygpath -w "$WORK/out");$(cygpath -w "$JAR")"
+fi
+javac --release 8 -encoding UTF-8 -nowarn -cp "$CLASSPATH" -d "$WORK/out" "${SOURCES[@]}"
 
 (cd "$WORK/out" && jar uf "$JAR" CustomMapBridge.class CustomMapBridgeRaw.class CustomMapGen.class CustomMapTerrain.class \
   MapGenerator.class GenParams.class GeneratedMap.class HabitatTable.class WangTiles.class \
-  d.class e.class f.class MenuViewport.class ModFps.class ModScreen.class ModTouch.class TextLayout.class)
+  d.class e.class f.class MenuViewport.class ModFps.class ModScreen.class ModTouch.class TextLayout.class \
+  CustomMapMenu.class ModTouchMenu.class 'ModTouchMenu$Layout.class')
 cp "$JAR" "$ROOT/bolac109.jar"
 echo "Patched $JAR"

@@ -77,7 +77,6 @@ export interface CanvasTouchOptions {
   canvas: HTMLCanvasElement;
   runtime: J2meRuntime;
   isTouchToKeyEnabled: () => boolean;
-  isBoxSelectEnabled?: () => boolean;
   onGestureFeedback?: (label: string | null) => void;
 }
 
@@ -91,7 +90,7 @@ export interface CanvasTouchOptions {
  * 2) Direct J2ME Pointer mode: maps CSS coordinates into J2ME Canvas space.
  */
 export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
-  const { canvas, runtime, isTouchToKeyEnabled, isBoxSelectEnabled, onGestureFeedback } = options;
+  const { canvas, runtime, isTouchToKeyEnabled, onGestureFeedback } = options;
 
   interface TouchTrack {
     anchorX: number;
@@ -104,6 +103,7 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
   }
 
   const tracks = new Map<number, TouchTrack>();
+  let directPointer: number | null = null;
   const SWIPE_THRESHOLD = 16;
   const MAX_ANCHOR_RADIUS = 34;
   let cachedRect: DOMRect | null = null;
@@ -141,7 +141,11 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
   };
 
   const onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
     e.preventDefault();
+    if (directPointer !== null) return;
+    const touchToKey = isTouchToKeyEnabled();
+    if (!touchToKey && tracks.size > 0) return;
     cachedRect = canvas.getBoundingClientRect();
     canvas.focus({ preventScroll: true });
     try {
@@ -150,7 +154,7 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
       // Ignore synthetic events
     }
 
-    if (isTouchToKeyEnabled()) {
+    if (touchToKey) {
       tracks.set(e.pointerId, {
         anchorX: e.clientX,
         anchorY: e.clientY,
@@ -161,6 +165,7 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
         mode: 'touch-to-key',
       });
     } else {
+      directPointer = e.pointerId;
       const pt = mapToJ2meCoords(e.clientX, e.clientY);
       tracks.set(e.pointerId, {
         anchorX: e.clientX,
@@ -182,11 +187,9 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
 
     if (track.mode === 'pointer') {
       const pt = mapToJ2meCoords(e.clientX, e.clientY);
-      if (!track.moved && Math.hypot(e.clientX - track.anchorX, e.clientY - track.anchorY) > 8) {
+      if (!track.moved) {
+        if (Math.hypot(e.clientX - track.anchorX, e.clientY - track.anchorY) < 7) return;
         track.moved = true;
-        if (isBoxSelectEnabled?.()) {
-          onGestureFeedback?.('⬚ Khoanh vùng');
-        }
       }
       // Skip duplicate J2ME canvas coordinates to avoid redundant WASM bridge crossings.
       if (pt.x !== track.lastX || pt.y !== track.lastY) {
@@ -244,8 +247,14 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
     tracks.delete(e.pointerId);
 
     if (track.mode === 'pointer') {
-      const pt = mapToJ2meCoords(e.clientX, e.clientY);
-      runtime.queuePointer('pointerreleased', pt.x, pt.y);
+      directPointer = null;
+      if (e.type === 'pointerup') {
+        const pt = mapToJ2meCoords(e.clientX, e.clientY);
+        if (track.moved) runtime.queuePointer('pointerdragged', pt.x, pt.y);
+        runtime.queuePointer('pointerreleased', pt.x, pt.y);
+      } else {
+        runtime.queuePointer('pointerpressed', -104, 0);
+      }
       onGestureFeedback?.(null);
       return;
     }
@@ -274,17 +283,23 @@ export function attachCanvasTouch(options: CanvasTouchOptions): () => void {
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUpOrCancel);
   canvas.addEventListener('pointercancel', onPointerUpOrCancel);
+  canvas.addEventListener('lostpointercapture', onPointerUpOrCancel);
   canvas.addEventListener('touchstart', preventNativeLongPress, { passive: false });
   canvas.addEventListener('contextmenu', preventNativeLongPress);
   canvas.addEventListener('selectstart', preventNativeLongPress);
   window.addEventListener('resize', invalidateRect);
 
   return () => {
+    if (directPointer !== null) runtime.queuePointer('pointerpressed', -104, 0);
+    for (const [pointerId, track] of tracks) {
+      if (track.dirAction) runtime.releaseAction(track.dirAction, `swipe:${pointerId}`);
+    }
     tracks.clear();
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUpOrCancel);
     canvas.removeEventListener('pointercancel', onPointerUpOrCancel);
+    canvas.removeEventListener('lostpointercapture', onPointerUpOrCancel);
     canvas.removeEventListener('touchstart', preventNativeLongPress);
     canvas.removeEventListener('contextmenu', preventNativeLongPress);
     canvas.removeEventListener('selectstart', preventNativeLongPress);

@@ -410,6 +410,33 @@ body {
   border-color: rgba(140, 190, 255, 0.9);
 }
 
+.touch-command,
+.direct-touch-ui .legacy-dock-key {
+  display: none;
+}
+
+.direct-touch-ui .touch-command:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.direct-touch-ui .touch-action-dock .tad-btn {
+  min-height: 42px;
+}
+
+.tad-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .direct-touch-ui > .pad-left,
+  .direct-touch-ui > .pad-right {
+    display: none !important;
+  }
+}
+
 .tad-primary {
   background: rgba(34, 120, 74, 0.72);
   border-color: rgba(110, 230, 160, 0.45);
@@ -472,6 +499,12 @@ body {
 
 :fullscreen .touch-options-drawer:not(.hidden) {
   display: flex;
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .direct-touch-ui .touch-action-dock .tad-btn {
+    min-height: 36px;
+  }
 }
 
 /* Controller Clusters */

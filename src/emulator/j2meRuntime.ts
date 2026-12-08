@@ -77,6 +77,7 @@ export interface RuntimeOptions {
   onTitle?: (title: string) => void;
   onIcon?: (dataUrl: string) => void;
   onActiveActionsChange?: (active: Set<J2meAction>) => void;
+  onTouchControls?: (state: number) => void;
 }
 
 const PRELOAD_RESOURCES: Record<string, number[]> = {
@@ -334,7 +335,9 @@ export class J2meRuntime {
           },
           Java_pl_zb3_freej2me_bridge_shell_Shell_sthop: async () => { },
           Java_pl_zb3_freej2me_bridge_shell_Shell_say: async (_lib: any, msg: string) => {
-            console.log('[FreeJ2ME]', msg);
+            const touchControls = /^touch-controls:(\d+)$/.exec(msg);
+            if (touchControls) this.options.onTouchControls?.(Number(touchControls[1]));
+            else console.log('[FreeJ2ME]', msg);
           },
           Java_pl_zb3_freej2me_bridge_shell_Shell_sayObject: async (_lib: any, label: string, obj: unknown) => {
             console.log('[FreeJ2ME]', label, obj);

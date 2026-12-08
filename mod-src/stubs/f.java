@@ -44,6 +44,14 @@ public class f {
     int mb_ar;
     int mb_as;
     int mb_ad;
+    int mb_w;
+    int mb_k;
+    int mb_F;
+    int B, C, D, E;
+    int q;
+    int Y;
+    int n, mb_W;
+    boolean k;
 
     public int getWidth() { return 240; }
     public int getHeight() { return 320; }
@@ -81,4 +89,13 @@ public class f {
     public boolean modSlotActive(int idx) { return false; }
     public boolean modSlotDirty(int idx) { return false; }
     public int modPhysSlot(int idx) { return idx; }
+    public int modStep() { return 0; }
+    public int modCenter(int panel, int x) { return x; }
+    public void modSet(int id, int value) {}
+    public boolean promptActive() { return false; }
+    public void modTouchDrawMenu(int panel, int x, int y) {}
+    public void modTouchDrawRow(int sprite, int x, int y) {}
+    public void modTouchSelectBox() {}
+    public void modTouchRefreshQuickbar() {}
+    public int modTouchPlacement() { return 0; }
 }

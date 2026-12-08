@@ -162,13 +162,16 @@ appRoot.innerHTML = `
           </div>
         </div>
         <div class="touch-action-dock" id="touch-action-dock">
-          <button type="button" class="tad-btn tad-primary" data-action="SOFT_LEFT">🏠 Chọn</button>
+          <button type="button" class="tad-btn tad-primary legacy-dock-key" data-action="SOFT_LEFT">Chọn</button>
+          <button type="button" class="tad-btn tad-primary touch-command" data-touch-command="1">Chọn</button>
           <div class="tad-mid">
-            <button type="button" class="tad-btn tad-box" id="btn-box-select" aria-pressed="false">⬚ Khoanh</button>
-            <button type="button" class="tad-btn" id="btn-touch-options" aria-expanded="false">123 Phím</button>
-            <button type="button" class="tad-btn" data-action="FIRE">✓ OK</button>
+            <button type="button" class="tad-btn tad-box touch-command" data-touch-command="2" aria-pressed="false" hidden>Khoanh quân</button>
+            <button type="button" class="tad-btn touch-command" data-touch-command="4" hidden>Bỏ chọn</button>
+            <button type="button" class="tad-btn" id="btn-touch-options" aria-expanded="false">Phím</button>
+            <button type="button" class="tad-btn legacy-dock-key" data-action="FIRE">OK</button>
           </div>
-          <button type="button" class="tad-btn tad-menu" data-action="SOFT_RIGHT">☰ Menu</button>
+          <button type="button" class="tad-btn tad-menu legacy-dock-key" data-action="SOFT_RIGHT">Menu</button>
+          <button type="button" class="tad-btn tad-menu touch-command" data-touch-command="3">Quay lại</button>
         </div>
         <div id="gesture-badge" class="gesture-badge"></div>
         <div id="loading-overlay" class="loading-overlay">
@@ -264,7 +267,7 @@ const statusText = document.getElementById('status-text') as HTMLElement;
 const gameTitleEl = document.getElementById('game-title') as HTMLElement;
 const gameIconEl = document.getElementById('game-icon') as HTMLImageElement;
 const gestureBadge = document.getElementById('gesture-badge') as HTMLElement;
-const boxSelectBtn = document.getElementById('btn-box-select') as HTMLButtonElement;
+const touchCommands = handheldShell.querySelectorAll<HTMLButtonElement>('[data-touch-command]');
 const touchOptionsBtn = document.getElementById('btn-touch-options') as HTMLButtonElement;
 const touchOptionsDrawer = document.getElementById('touch-options-drawer') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
@@ -384,6 +387,50 @@ function stopBootTimer(): void {
   }
 }
 
+function updateTouchControls(state: number): void {
+  // Flags from ModTouch.updateWebControls describe the currently available J2ME actions.
+  const canSelectBox = Boolean(state & 1);
+  const hasSelection = Boolean(state & 2);
+  const boxArmed = Boolean(state & 4);
+  const isMap = Boolean(state & 8);
+  const isQuickbar = Boolean(state & 16);
+  const isPlacing = Boolean(state & 32);
+  const hasPreview = Boolean(state & 64);
+  const isConstruction = Boolean(state & 128);
+  const isConfirmation = Boolean(state & 256);
+  const isSoundPrompt = Boolean(state & 512);
+  const isMapMessage = Boolean(state & 1024);
+  const [choose, box, deselect, back] = touchCommands;
+
+  let leftLabel = 'Chọn';
+  let rightLabel = 'Quay lại';
+  if (isSoundPrompt) {
+    leftLabel = 'Bật âm nhạc';
+    rightLabel = 'Tắt âm nhạc';
+  } else if (isMapMessage) {
+    rightLabel = 'Đóng';
+  } else if (isPlacing) {
+    leftLabel = isConstruction ? 'Xây' : 'Đặt';
+    rightLabel = 'Hủy';
+  } else if (isConfirmation) {
+    leftLabel = 'Xác nhận';
+    rightLabel = 'Hủy';
+  } else if (isMap && !isQuickbar) {
+    leftLabel = 'Lệnh';
+    if (!hasSelection) rightLabel = 'Menu';
+  }
+
+  choose.textContent = leftLabel;
+  choose.disabled = isPlacing && !hasPreview;
+  choose.hidden = isMapMessage;
+  box.hidden = !canSelectBox;
+  box.textContent = boxArmed ? 'Hủy khoanh' : 'Khoanh quân';
+  box.classList.toggle('active', boxArmed);
+  box.setAttribute('aria-pressed', String(boxArmed));
+  deselect.hidden = !hasSelection;
+  back.textContent = rightLabel;
+}
+
 const runtime = new J2meRuntime({
   canvas,
   screenRatio,
@@ -405,6 +452,7 @@ const runtime = new J2meRuntime({
       stopBootTimer();
       loadingOverlay.classList.add('hidden');
       fitCanvasToBezel();
+      if (touchToKey) runtime.queuePointer('pointerpressed', -103, 0);
       if (speedPercent > 100) {
         runtime.queuePointer('pointerpressed', -102, speedPercent);
       }
@@ -426,11 +474,11 @@ const runtime = new J2meRuntime({
     gameIconEl.src = url;
   },
   onActiveActionsChange: highlightActiveKeys,
+  onTouchControls: updateTouchControls,
 });
 
 attachVirtualKeypad({ root: handheldShell, runtime });
 
-let boxSelectMode = false;
 let touchOptionsOpen = false;
 
 const setTouchOptionsOpen = (open: boolean) => {
@@ -440,19 +488,11 @@ const setTouchOptionsOpen = (open: boolean) => {
   touchOptionsBtn.setAttribute('aria-expanded', String(open));
 };
 
-const setBoxSelectMode = (enabled: boolean) => {
-  boxSelectMode = enabled;
-  boxSelectBtn.classList.toggle('active', enabled);
-  boxSelectBtn.setAttribute('aria-pressed', String(enabled));
-  runtime.queuePointer('pointerpressed', enabled ? -100 : -101, enabled ? -100 : -101);
-  showToast(
-    enabled
-      ? '⬚ Khoanh vùng: Vuốt trên màn hình để khoanh chọn'
-      : '✋ Di chuyển bản đồ: Giữ và kéo trên màn hình'
-  );
-};
-
-boxSelectBtn.addEventListener('click', () => setBoxSelectMode(!boxSelectMode));
+for (const btn of touchCommands) {
+  btn.addEventListener('click', () => {
+    runtime.queuePointer('pointerpressed', -105, Number(btn.dataset.touchCommand));
+  });
+}
 touchOptionsBtn.addEventListener('click', () => setTouchOptionsOpen(!touchOptionsOpen));
 canvas.addEventListener('pointerdown', () => {
   if (touchOptionsOpen) setTouchOptionsOpen(false);
@@ -463,7 +503,6 @@ attachCanvasTouch({
   canvas,
   runtime,
   isTouchToKeyEnabled: () => touchToKey,
-  isBoxSelectEnabled: () => boxSelectMode,
   onGestureFeedback: (label) => {
     if (gestureTimer) clearTimeout(gestureTimer);
     if (!label) {
@@ -621,6 +660,7 @@ const settingsModal = createSettingsModal(document.getElementById('settings-moda
     touchToKey = !touchToKey;
     localStorage.setItem(TOUCH_KEY_STORAGE_KEY, String(touchToKey));
     handheldShell.classList.toggle('direct-touch-ui', !touchToKey);
+    runtime.queuePointer('pointerpressed', -103, touchToKey ? 0 : 1);
     setTimeout(fitCanvasToBezel, 40);
     showToast(touchToKey ? 'Touch-to-Key: Vuốt để di chuyển, chạm để OK' : 'Chạm trực tiếp: Kéo bản đồ & nhấn nút trên màn hình');
   },

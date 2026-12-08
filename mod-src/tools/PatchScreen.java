@@ -304,6 +304,10 @@ public class PatchScreen {
         }
 
         void patchCode3(String methodName, String methodDesc, int pc, int expectedOp, String expectedTargetOrImm, String modScreenMethod, String modScreenDesc) {
+            patchCall(methodName, methodDesc, pc, expectedOp, expectedTargetOrImm, "ModScreen", modScreenMethod, modScreenDesc);
+        }
+
+        void patchCall(String methodName, String methodDesc, int pc, int expectedOp, String expectedTargetOrImm, String owner, String target, String desc) {
             MethodInfo m = getMethod(methodName, methodDesc);
             Attr codeAttr = null;
             for (Attr a : m.attrs) {
@@ -316,8 +320,8 @@ public class PatchScreen {
             if (pc < 0 || pc + 3 > codeLen) throw new IllegalStateException("Bad pc " + pc + " in " + methodName + " len=" + codeLen);
             int op = d[p] & 0xff;
             int operand = ((d[p + 1] & 0xff) << 8) | (d[p + 2] & 0xff);
-            int modRef = ensureMethodref("ModScreen", modScreenMethod, modScreenDesc);
-            if (op == 0xB8 && isMethodTarget(operand, "ModScreen", modScreenMethod, modScreenDesc)) {
+            int modRef = ensureMethodref(owner, target, desc);
+            if (op == 0xB8 && isMethodTarget(operand, owner, target, desc)) {
                 return; // already patched idempotently
             }
             if (op != expectedOp) {
@@ -448,6 +452,20 @@ public class PatchScreen {
 
     private static void patchF(Path fPath, Path outPath) throws IOException {
         ClassFile cf = ClassFile.parse(fPath);
+
+        addTouchBridge(cf, "modTouchDrawMenu", "c", "(III)V", new byte[]{0x1B, 0x1C, 0x1D});
+        addTouchBridge(cf, "modTouchDrawRow", "b", "(III)V", new byte[]{0x1B, 0x1C, 0x1D});
+        addTouchBridge(cf, "modTouchSelectBox", "aF", "()V", new byte[0]);
+        addTouchBridge(cf, "modTouchRefreshQuickbar", "ai", "()V", new byte[0]);
+        int placement = cf.findFieldref("f", "s", "I");
+        cf.addMethod(0x0001, "modTouchPlacement", "()I", 1, 1, new byte[]{
+            0x2A, (byte) 0xB4, (byte) (placement >>> 8), (byte) placement, (byte) 0xAC
+        });
+        cf.patchCall("a", "(BII)V", 740, 0xB7, "f.c:(III)V", "ModTouchMenu", "draw", "(Lf;III)V");
+        cf.patchCall("c", "(III)V", 23, 0xB8, "Mod.draw:(Lf;III)Z", "ModTouchMenu", "drawMod", "(Lf;III)Z");
+        cf.patchCall("c", "(III)V", 209, 0xB7, "f.b:(III)V", "ModTouchMenu", "row", "(Lf;III)V");
+        cf.patchCall("modBg", "(III)V", 15, 0xB7, "f.b:(III)V", "ModTouchMenu", "row", "(Lf;III)V");
+        cf.patchCall("h", "()V", 1, 0xB8, "ResponsiveKeys.begin:(Lf;)V", "ModTouch", "beginInputTick", "(Lf;)V");
 
         // Add lightweight bridge accessors on f.class so ModScreen can inspect buffers without field-name collisions.
         int gfxArrField = cf.findFieldref("f", "a", "[" + GFX);
@@ -622,6 +640,39 @@ public class PatchScreen {
         System.out.println("Patched f.class -> ModScreen");
     }
 
+    private static void addTouchBridge(ClassFile cf, String alias, String original, String desc, byte[] args) {
+        int method = cf.findMethodref("f", original, desc);
+        byte[] code = new byte[args.length + 5];
+        code[0] = 0x2A;
+        System.arraycopy(args, 0, code, 1, args.length);
+        int invoke = args.length + 1;
+        code[invoke] = (byte) 0xB7;
+        code[invoke + 1] = (byte) (method >>> 8);
+        code[invoke + 2] = (byte) method;
+        code[invoke + 3] = (byte) 0xB1;
+        cf.addMethod(0x0001, alias, desc, args.length + 1, args.length + 1, code);
+    }
+
+    private static void patchCustomMapMenu(Path workDir, Path outDir) throws IOException {
+        ClassFile cf = ClassFile.parse(workDir.resolve("CustomMapMenu.class"));
+        for (String field : new String[]{"screen", "first", "cursor"}) {
+            int ref = cf.findFieldref("CustomMapMenu", field, "I");
+            cf.addMethod(0x0009, "touch_" + field, "()I", 1, 0, new byte[]{
+                (byte) 0xB2, (byte) (ref >>> 8), (byte) ref, (byte) 0xAC
+            });
+            if ("cursor".equals(field)) {
+                cf.addMethod(0x0009, "touch_cursor", "(I)V", 1, 1, new byte[]{
+                    0x1A, (byte) 0xB3, (byte) (ref >>> 8), (byte) ref, (byte) 0xB1
+                });
+            }
+        }
+        int count = cf.findMethodref("CustomMapMenu", "itemCount", "(Lf;)I");
+        cf.addMethod(0x0009, "touch_count", "(Lf;)I", 1, 1, new byte[]{
+            0x2A, (byte) 0xB8, (byte) (count >>> 8), (byte) count, (byte) 0xAC
+        });
+        Files.write(outDir.resolve("CustomMapMenu.class"), cf.toBytes());
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length < 2) throw new IllegalArgumentException("Usage: java PatchScreen.java <workDir> <outDir>");
         Path workDir = Paths.get(args[0]);
@@ -630,6 +681,7 @@ public class PatchScreen {
         patchD(workDir, outDir);
         patchTextLayout(workDir, outDir);
         patchMenuViewport(workDir, outDir);
+        patchCustomMapMenu(workDir, outDir);
         patchE(workDir, outDir);
         Path fOut = outDir.resolve("f.class");
         Path fIn = Files.exists(fOut) ? fOut : workDir.resolve("f.class");
