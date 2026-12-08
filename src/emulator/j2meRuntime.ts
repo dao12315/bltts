@@ -79,6 +79,33 @@ export interface RuntimeOptions {
   onIcon?: (dataUrl: string) => void;
   onActiveActionsChange?: (active: Set<J2meAction>) => void;
   onTouchControls?: (state: number) => void;
+  onGameInfo?: (info: GameInfo | null) => void;
+  onGameMenu?: (menu: GameMenu | null) => void;
+  onFrame?: () => void;
+}
+
+export type GameMenu = { revision: number } & (
+  { dialog: 'sound' | 'exit' | 'unlock' | 'unlock-confirm' | 'population' } |
+  { dialog: 'notice' | 'native-notice' | 'question'; message: string } |
+  {
+    state: number;
+    page: number;
+    custom: number;
+    selected: number;
+    first: number;
+    count: number;
+    rows: { label: string; enabled: boolean }[];
+  }
+);
+
+export interface GameInfo {
+  portraitHeight: number;
+  inventoryTop: number;
+  food: number;
+  wood: number;
+  stone: number;
+  population: number;
+  capacity: number;
 }
 
 const PRELOAD_RESOURCES: Record<string, number[]> = {
@@ -246,7 +273,7 @@ export class J2meRuntime {
       });
 
       const screenCtx = this.canvasCtx;
-      const presenter = createFramePresenter(screenCtx);
+      const presenter = createFramePresenter(screenCtx, this.options.onFrame);
       const drawImage = canvasGraphicsNatives.default.Java_pl_zb3_freej2me_bridge_graphics_CanvasGraphics_drawImage2;
       const onTitle = this.options.onTitle;
       const onIcon = this.options.onIcon;
@@ -295,6 +322,7 @@ export class J2meRuntime {
               presenter.flush();
             }
             await drawImage(lib, target, source, sx, sy, dx, dy, width, height, flipY, withAlpha);
+            if (target === screenCtx) this.options.onFrame?.();
           },
           Java_pl_zb3_freej2me_bridge_shell_Shell_setTitle: async (_lib: any, title: string) => {
             if (title) {
@@ -360,6 +388,22 @@ export class J2meRuntime {
           Java_pl_zb3_freej2me_bridge_shell_Shell_say: async (_lib: any, msg: string) => {
             const touchControls = /^touch-controls:(\d+)$/.exec(msg);
             if (touchControls) this.options.onTouchControls?.(Number(touchControls[1]));
+            else if (msg.startsWith('menu-view:')) {
+              let menu: GameMenu | null = null;
+              try {
+                menu = JSON.parse(msg.slice('menu-view:'.length)) as GameMenu | null;
+              } catch {
+                // The canvas remains available if the menu snapshot could not be decoded.
+              }
+              this.options.onGameMenu?.(menu);
+            } else if (msg === 'game-info:menu') this.options.onGameInfo?.(null);
+            else if (msg.startsWith('game-info:')) {
+              const fields = msg.slice('game-info:'.length).split(',').map(Number);
+              if (fields.length === 7 && fields.every(Number.isSafeInteger)) {
+                const [portraitHeight, inventoryTop, food, wood, stone, population, capacity] = fields;
+                this.options.onGameInfo?.({ portraitHeight, inventoryTop, food, wood, stone, population, capacity });
+              }
+            }
             else if (msg === 'frame-rate:30') presenter.setRate(30);
             else if (msg === 'frame-rate:60') presenter.setRate(60);
             else console.log('[FreeJ2ME]', msg);

@@ -37,6 +37,7 @@ javac --release 8 -encoding UTF-8 -nowarn -d "$WORK/stubs" \
   "$ROOT/mod-src/stubs/javax/microedition/lcdui/Canvas.java" \
   "$ROOT/mod-src/stubs/javax/microedition/lcdui/Graphics.java" \
   "$ROOT/mod-src/stubs/javax/microedition/lcdui/Image.java" \
+  "$ROOT/mod-src/stubs/c.java" \
   "$ROOT/mod-src/stubs/f.java"
 CLASSPATH="$WORK/stubs:$WORK/out:$JAR"
 if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
@@ -48,5 +49,6 @@ javac --release 8 -encoding UTF-8 -nowarn -cp "$CLASSPATH" -d "$WORK/out" "${SOU
   MapGenerator.class GenParams.class GeneratedMap.class HabitatTable.class WangTiles.class \
   d.class e.class f.class MenuViewport.class ModFps.class ModScreen.class ModTouch.class TextLayout.class \
   CustomMapMenu.class ModTouchMenu.class 'ModTouchMenu$Layout.class')
+jar uf "$JAR" -C "$ROOT/public" menu-jungle.jpg
 cp "$JAR" "$ROOT/bolac109.jar"
 echo "Patched $JAR"

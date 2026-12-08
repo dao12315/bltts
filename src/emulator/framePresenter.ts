@@ -1,12 +1,15 @@
 /** Presents the emulator's completed LCD surface on the next eligible display frame. */
-export function createFramePresenter(screen: CanvasRenderingContext2D) {
+export function createFramePresenter(screen: CanvasRenderingContext2D, onFrame?: () => void) {
   let latest: HTMLCanvasElement | null = null;
   let request = 0;
   let nextFrame: number | null = null;
   let interval = 1000 / 60;
 
   function flush() {
-    if (latest) screen.drawImage(latest, 0, 0);
+    if (latest) {
+      screen.drawImage(latest, 0, 0);
+      onFrame?.();
+    }
     latest = null;
   }
 

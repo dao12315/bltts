@@ -6,4 +6,5 @@ public class Image {
     public int getHeight() { return 0; }
     public Graphics getGraphics() { return null; }
     public static Image createImage(int w, int h) { return null; }
+    public static Image createImage(String name) throws java.io.IOException { return null; }
 }

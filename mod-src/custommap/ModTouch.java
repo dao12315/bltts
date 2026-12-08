@@ -27,6 +27,8 @@ public final class ModTouch {
     private static boolean webControlsAvailable = true;
     private static Method webSay;
     private static int sentControls = -1;
+    private static final int[] lastInfo = new int[7];
+    private static boolean sentInfo;
     private static volatile int previewCol = -1;
     private static volatile int previewRow = -1;
     private static int previewPlacement;
@@ -353,10 +355,48 @@ public final class ModTouch {
             }
         }
         g.origPaint(gfx);
+        ModTouchMenu.publish(g);
+        updateGameInfo(g);
         if (directControls) {
             updateWebControls(g);
             drawTouchIndicators(g, gfx);
         }
+    }
+
+    private static void updateGameInfo(f g) {
+        if (!webControlsAvailable) return;
+        if (!isInGame(g)) {
+            if (sentInfo) {
+                sentInfo = false;
+                reportToWeb("game-info:menu");
+            }
+            return;
+        }
+        short[][] stock = g.modRes();
+        if (stock == null || stock.length == 0 || stock[0] == null) return;
+        short[] resources = stock[0];
+        // The selected unit's name and lower stats span both stacked top HUD rows.
+        int portraitHeight = g.mb_k > 0 && g.modSlotActive(1) ? g.modSlotH(3) : 0;
+        int inventoryTop = g.mb_w == 2 && g.q > 0 && g.modIsArmory() && hasQuickbar(g)
+            ? panelTopForHud(g) : 0;
+        int population = resources[g.modResourceIndex(0)];
+        int food = resources[g.modResourceIndex(1)];
+        int wood = resources[g.modResourceIndex(2)];
+        int stone = resources[g.modResourceIndex(3)];
+        int capacity = resources[16];
+        if (sentInfo && lastInfo[0] == portraitHeight && lastInfo[1] == inventoryTop
+                && lastInfo[2] == food && lastInfo[3] == wood && lastInfo[4] == stone
+                && lastInfo[5] == population && lastInfo[6] == capacity) return;
+        lastInfo[0] = portraitHeight;
+        lastInfo[1] = inventoryTop;
+        lastInfo[2] = food;
+        lastInfo[3] = wood;
+        lastInfo[4] = stone;
+        lastInfo[5] = population;
+        lastInfo[6] = capacity;
+        sentInfo = true;
+        reportToWeb("game-info:" + portraitHeight + "," + inventoryTop + "," + food + "," + wood
+                    + "," + stone + "," + population + "," + capacity);
     }
 
     private static boolean hasPreview(f g) {
@@ -477,6 +517,10 @@ public final class ModTouch {
     }
 
     public static void pointerPressed(f g, int x, int y) {
+        if (x >= -109 && x <= -107) {
+            ModTouchMenu.webInput(g, x, y);
+            return;
+        }
         if (x == -102) {
             ModFps.setWebSpeedPercent(y);
             return;

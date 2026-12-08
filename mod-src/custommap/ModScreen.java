@@ -11,6 +11,8 @@ public final class ModScreen {
     private static int W = 240;
     private static int H = 320;
     private static f currentF;
+    private static Image menuLandscape;
+    private static boolean menuLandscapeLoaded;
 
     private ModScreen() {}
 
@@ -290,9 +292,25 @@ public final class ModScreen {
     }
 
     public static void drawTiledHill(Graphics gr, Image img, int x, int y, int anchor) {
-        if (gr == null || img == null) return;
+        if (gr == null) return;
+        if (!menuLandscapeLoaded) {
+            menuLandscapeLoaded = true;
+            try {
+                menuLandscape = Image.createImage("/menu-jungle.jpg");
+            } catch (java.io.IOException ignored) {
+                // Keep the original landscape when the optional artwork is unavailable.
+            }
+        }
+        if (menuLandscape != null) {
+            gr.drawImage(menuLandscape, 11 + W / 2, 8 + H / 2, 3);
+            return;
+        }
         // Anchor a[1] at TOP|LEFT (0, 24) so y=248+menuOy lands at 272+menuOy right behind the foreground trees
-        gr.drawImage(img, 0, 24, 20);
+        if (img != null) gr.drawImage(img, 0, 24, 20);
+    }
+
+    public static void drawMenuSky(Graphics gr, int x, int y, int width, int height) {
+        if (menuLandscape == null) gr.fillRect(x + 11, y + 8, width, height);
     }
 
     public static void drawFullCenterBg(Graphics gr, Image img, int x, int y, int anchor) {

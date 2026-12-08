@@ -465,6 +465,10 @@ public class PatchScreen {
         cf.patchCall("c", "(III)V", 23, 0xB8, "Mod.draw:(Lf;III)Z", "ModTouchMenu", "drawMod", "(Lf;III)Z");
         cf.patchCall("c", "(III)V", 209, 0xB7, "f.b:(III)V", "ModTouchMenu", "row", "(Lf;III)V");
         cf.patchCall("modBg", "(III)V", 15, 0xB7, "f.b:(III)V", "ModTouchMenu", "row", "(Lf;III)V");
+        cf.patchCall("c", "(III)V", 272, 0xB6, "c.a:(IIIII)V", "ModTouchMenu", "text", "(Lc;IIIII)V");
+        cf.patchCall("modText", "(III)V", 11, 0xB6, "c.a:(IIIII)V", "ModTouchMenu", "text", "(Lc;IIIII)V");
+        cf.patchCall("modText", "(IILjava/lang/String;)V", 11, 0xB6, "c.a:(IIILjava/lang/String;I)V",
+                "ModTouchMenu", "text", "(Lc;IIILjava/lang/String;I)V");
         cf.patchCall("h", "()V", 1, 0xB8, "ResponsiveKeys.begin:(Lf;)V", "ModTouch", "beginInputTick", "(Lf;)V");
 
         // Add lightweight bridge accessors on f.class so ModScreen can inspect buffers without field-name collisions.
@@ -482,6 +486,13 @@ public class PatchScreen {
         int aBoolArrField = cf.findFieldref("f", "a", "[Z");
         int bBoolArrField = cf.findFieldref("f", "b", "[Z");
         int mbGetMethod = cf.findMethodref("ModBuildings", "get", "(Ljava/lang/Object;I)I");
+        // Read the same resource indices the native HUD uses.
+        cf.addMethod(0x0001, "modResourceIndex", "(I)I", 3, 2, new byte[]{
+                0x2A, (byte) 0xB4, (byte) (aByteArrField >>> 8), (byte) aByteArrField,
+                0x2A, (byte) 0xB4, (byte) (aShortArrField >>> 8), (byte) aShortArrField,
+                0x11, 0x00, (byte) 146, 0x35, 0x1B, 0x60,
+                (byte) 0xB8, (byte) (mbGetMethod >>> 8), (byte) mbGetMethod, (byte) 0xAC
+        });
 
         cf.addMethod(0x0001, "modBufGfx", "(I)" + GFX, 2, 2, new byte[]{
                 (byte) 0xB2, (byte) (gfxArrField >>> 8), (byte) gfxArrField, 0x1B, 0x32, (byte) 0xB0 // getstatic, iload_1, aaload, areturn
@@ -593,6 +604,7 @@ public class PatchScreen {
         cf.patchCode3("G", "()V", 131, 0xB5, "f.T:I", "setMenuT", "(Lf;I)V");
         cf.patchCode3("G", "()V", 329, 0xB6, "javax/microedition/lcdui/Graphics.drawImage:(" + IMG + "III)V",
                 "drawTiledHill", "(" + GFX + IMG + "III)V");
+        cf.patchCode3("G", "()V", 366, 0xB8, "f.a:(" + GFX + "IIII)V", "drawMenuSky", "(" + GFX + "IIII)V");
         cf.patchCode3("G", "()V", 384, 0x11, "240", "w", "()I");
         cf.patchCode3("G", "()V", 709, 0xB6, "f.a:(III)V", "drawSpriteCenteredMenu", "(Lf;III)V");
         cf.patchCode3("G", "()V", 714, 0xB5, "f.S:I", "setMenuS", "(Lf;I)V");

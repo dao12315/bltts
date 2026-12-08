@@ -15,6 +15,8 @@ import {
 import { buildCodeLookup, loadKeyBindings } from './controls/keymap';
 import { attachCanvasTouch, attachVirtualKeypad } from './controls/touchInput';
 import { J2meRuntime, resolveScreenSize } from './emulator/j2meRuntime';
+import { bindGameInfo } from './ui/gameInfo';
+import { bindGameMenu } from './ui/gameMenu';
 import {
   createProfileAndSwitch,
   ensureDefaultProfile,
@@ -131,9 +133,46 @@ appRoot.innerHTML = `
       </div>
 
       <div class="screen-bezel" id="screen-bezel">
-        <div class="canvas-holder" id="canvas-holder">
+        <div class="canvas-holder has-menu-landscape" id="canvas-holder">
           <canvas id="j2me-display" width="240" height="320" tabindex="0"></canvas>
+          <div class="game-info-tools" hidden>
+            <button type="button" class="tad-btn" data-game-info="character" hidden>Nhân vật</button>
+            <button type="button" class="tad-btn" data-game-info="warehouse">Kho</button>
+          </div>
+          <section class="game-menu" id="game-menu" aria-labelledby="game-menu-heading" tabindex="-1" hidden>
+            <div class="game-menu-layout">
+              <h2 class="game-menu-heading" id="game-menu-heading"></h2>
+              <div class="game-menu-panel">
+                <p class="game-menu-text" hidden></p>
+                <div class="game-menu-choices" aria-label="Các mục trong menu"></div>
+                <div class="game-menu-toolbar">
+                  <button type="button" class="game-menu-back" hidden>← Quay lại</button>
+                  <div class="game-menu-paging" hidden>
+                    <button type="button" data-menu-page="up" aria-label="Mục trước">↑</button>
+                    <button type="button" data-menu-page="down" aria-label="Mục sau">↓</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
+        <dialog class="game-info-dialog" id="game-info-dialog" aria-labelledby="game-info-title">
+          <button type="button" class="game-info-close" autofocus>Quay lại</button>
+          <div class="game-info-content">
+            <h2 id="game-info-title"></h2>
+            <dl class="game-stock" hidden>
+              <div><dt>Thức ăn</dt><dd></dd></div>
+              <div><dt>Gỗ</dt><dd></dd></div>
+              <div><dt>Đá</dt><dd></dd></div>
+              <div><dt>Dân số</dt><dd></dd></div>
+            </dl>
+            <canvas class="game-info-panel" width="240" height="48" role="img" hidden></canvas>
+            <div class="game-character-stack" hidden>
+              <canvas width="120" height="48" role="img" aria-label="Tên và chỉ số nhân vật"></canvas>
+              <canvas width="120" height="48" role="img" aria-label="Kỹ năng và trang bị nhân vật"></canvas>
+            </div>
+          </div>
+        </dialog>
         <div class="touch-options-drawer hidden" id="touch-options-drawer" aria-label="Tùy chọn thao tác">
           <div class="touch-key-group touch-softkeys" aria-label="Phím mềm">
             <button type="button" class="tad-btn" data-action="SOFT_LEFT">L</button>
@@ -256,6 +295,8 @@ document.documentElement.style.setProperty('--pad-opacity', String(padOpacity));
 
 const canvas = document.getElementById('j2me-display') as HTMLCanvasElement;
 const canvasHolder = document.getElementById('canvas-holder') as HTMLElement;
+const gameInfoDialog = document.getElementById('game-info-dialog') as HTMLDialogElement;
+const gameInfo = bindGameInfo(canvasHolder, canvas, gameInfoDialog);
 const stageWrapper = document.getElementById('stage-wrapper') as HTMLElement;
 const handheldShell = document.getElementById('handheld-shell') as HTMLElement;
 const loadingOverlay = document.getElementById('loading-overlay') as HTMLElement;
@@ -308,6 +349,7 @@ function fitCanvasToBezel(): void {
   const scale = Math.min(availW / cw, availH / ch);
   canvas.style.width = `${Math.max(1, Math.floor(cw * scale))}px`;
   canvas.style.height = `${Math.max(1, Math.floor(ch * scale))}px`;
+  canvasHolder.style.setProperty('--menu-landscape-size', `${840 * scale}px ${472 * scale}px`);
 }
 
 const initialCanvasSize = resolveScreenSize(screenRatio, canvasHolder.clientWidth, canvasHolder.clientHeight, qualityMode);
@@ -475,7 +517,12 @@ const runtime = new J2meRuntime({
   },
   onActiveActionsChange: highlightActiveKeys,
   onTouchControls: updateTouchControls,
+  onGameInfo: gameInfo.update,
+  onGameMenu: (menu) => updateGameMenu(menu),
+  onFrame: gameInfo.drawPanel,
 });
+
+const updateGameMenu = bindGameMenu(document.getElementById('game-menu')!, runtime);
 
 attachVirtualKeypad({ root: handheldShell, runtime });
 
@@ -780,7 +827,7 @@ void ensureDefaultProfile().then((res) => {
 
 // PC Keyboard listener
 window.addEventListener('keydown', (e) => {
-  if (keymapModal.isOpen()) return;
+  if (keymapModal.isOpen() || gameInfoDialog.open) return;
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   const action = codeLookup.get(e.code);
   if (!action) return;

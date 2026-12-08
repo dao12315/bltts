@@ -4,6 +4,7 @@
  * types, so only the ones we need are listed here with their exact types.
  */
 public class f {
+    static int mb_a;
     /** Loading flag: while true, the game does not update per-player unit/building counters. */
     boolean s;
     int i;
@@ -66,6 +67,8 @@ public class f {
     public short[][] modRes() {
         return null;
     }
+    public int modResourceIndex(int slot) { return 0; }
+    public boolean modIsArmory() { return false; }
 
     /** Collision layer c[y][x] (0 open, -124 tree, -125 boulder, -126 blocked, other values: objects). */
     public byte[][] modMap() {
