@@ -43,7 +43,7 @@ export class JavaSaveError extends Error {}
 export function parseGame(text: string): Game {
   const data: unknown = JSON.parse(text);
   if (object(data) && data.format === 'bolac-rms-v1') {
-    throw new JavaSaveError('Đây là bản lưu Java. Mở Bản Java rồi dùng chức năng Nhập bản lưu trong Cài đặt.');
+    throw new JavaSaveError('Tệp này cần trình chơi Java để mở.');
   }
   if (!object(data) || data.format !== FORMAT || data.version !== 1 || !whole(data.seed, 0, 0xffffffff) ||
       !object(data.stock) || !whole(data.stock.wood, 0, 100000) || !whole(data.stock.stone, 0, 100000) ||

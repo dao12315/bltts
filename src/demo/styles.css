@@ -30,12 +30,18 @@ body { margin: 0; }
 }
 
 .site-header h1 {
+  grid-column: 2;
+  grid-row: 1;
   margin: 0;
   font: 800 clamp(27px, 4.5vw, 51px)/1.12 system-ui, sans-serif;
   letter-spacing: -0.05em;
 }
 
-.site-header button { justify-self: end; }
+.site-header button {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
 .legacy {
   justify-self: start;
   color: var(--muted);

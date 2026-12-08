@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "build:native": "tsc && vite build --config vite.native.config.ts",
+    "preview": "vite preview",
+    "preview:native": "vite preview --config vite.native.config.ts"
   },
   "devDependencies": {
     "typescript": "^5.7.3",

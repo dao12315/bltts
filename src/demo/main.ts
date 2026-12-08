@@ -286,7 +286,12 @@ picker.addEventListener('change', async () => {
   try {
     imported = parseGame(await file.text());
   } catch (error) {
-    text(saveStatus, error instanceof JavaSaveError ? error.message : 'Không nhập được tệp lưu Bến Rừng.');
+    if (error instanceof JavaSaveError) {
+      const instruction = document.querySelector('.legacy') ? ' Mở Bản Java rồi chọn Nhập bản lưu trong Cài đặt.' : '';
+      text(saveStatus, error.message + instruction);
+    } else {
+      text(saveStatus, 'Không nhập được tệp lưu Bến Rừng.');
+    }
     return;
   }
   replaceGame(imported);
