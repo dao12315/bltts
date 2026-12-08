@@ -284,6 +284,7 @@ appRoot.innerHTML = `
           <button type="button" class="launcher-option" id="btn-launcher-sound" aria-pressed="false">🔊 Âm thanh</button>
           <button type="button" class="launcher-option" id="btn-launcher-about">ⓘ Giới thiệu</button>
           <button type="button" class="launcher-option" id="btn-launcher-settings">⚙ Cài đặt</button>
+          <a class="launcher-option" href="${import.meta.env.BASE_URL}demo/">Demo TypeScript</a>
         </div>
       </div>
       <p class="launcher-hint">Chạm Bắt đầu để chơi · Hỗ trợ cảm ứng</p>

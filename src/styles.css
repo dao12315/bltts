@@ -1823,6 +1823,13 @@ body {
   font-weight: 650;
 }
 
+.launcher-secondary-actions > a {
+  display: grid;
+  grid-column: 1 / -1;
+  place-items: center;
+  text-decoration: none;
+}
+
 .launcher-option:active,
 .launcher-option:hover {
   background: rgba(255, 255, 255, 0.1);
