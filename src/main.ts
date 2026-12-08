@@ -346,32 +346,36 @@ function showToast(msg: string): void {
 }
 
 /**
- * Scales the J2ME canvas inside its bezel to fill the current screen area
- * while preserving aspect ratio and crisp pixelated rendering.
+ * Present the auto-sized LCD edge to edge, allowing for size changes from
+ * the touch dock or rounding the initial J2ME viewport to whole pixels.
  */
 function fitCanvasToBezel(): void {
   const cw = canvas.width || 240;
   const ch = canvas.height || 320;
-  document.documentElement.style.setProperty('--game-aspect', `${cw} / ${ch}`);
   const bounds = canvasHolder.getBoundingClientRect();
   if (bounds.width <= 0 || bounds.height <= 0) return;
 
   const dpr = window.devicePixelRatio || 1;
-  const fit = Math.min(bounds.width / cw, bounds.height / ch);
+  const fitX = bounds.width / cw;
+  const fitY = bounds.height / ch;
+  const fit = Math.min(fitX, fitY);
   const integerScale = Math.floor(fit * dpr) / dpr;
-  // Snap when this keeps most of the available display area on each axis.
-  const scale = integerScale >= fit * 0.85 ? integerScale : fit;
-  const width = cw * scale;
-  const height = ch * scale;
+  // The running MIDlet keeps its original LCD size. Keep it readable if the
+  // viewport changes orientation mid-match, and preserve explicit retro modes.
+  const fill = screenRatio === 'auto' && Math.max(fitX, fitY) <= fit * 1.25;
+  const scale = screenRatio !== 'auto' && integerScale >= fit * 0.85 ? integerScale : fit;
+  const width = fill ? bounds.width : cw * scale;
+  const height = fill ? bounds.height : ch * scale;
   const left = bounds.left + (bounds.width - width) / 2;
   const top = bounds.top + (bounds.height - height) / 2;
   // A centered canvas can start on a half device pixel even at an integer scale.
   const snapOffset = (position: number) => Math.round(position * dpr) / dpr - position;
   gameDisplay.style.width = `${width}px`;
   gameDisplay.style.height = `${height}px`;
-  gameDisplay.style.left = `${snapOffset(left)}px`;
-  gameDisplay.style.top = `${snapOffset(top)}px`;
-  gameDisplay.style.setProperty('--display-scale', String(scale));
+  gameDisplay.style.left = `${fill ? 0 : snapOffset(left)}px`;
+  gameDisplay.style.top = `${fill ? 0 : snapOffset(top)}px`;
+  gameDisplay.style.setProperty('--display-scale-x', String(width / cw));
+  gameDisplay.style.setProperty('--display-scale-y', String(height / ch));
   canvasHolder.style.setProperty('--menu-landscape-size', `${840 * scale}px ${472 * scale}px`);
 }
 

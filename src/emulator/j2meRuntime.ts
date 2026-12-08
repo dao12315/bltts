@@ -4,14 +4,6 @@ import { createFramePresenter } from './framePresenter';
 import type { EmulatorStatus, J2meAction, QualityMode, ScreenRatioMode } from '../types';
 import { base64ToUint8, consumePendingImport, discoverRmsRecordNames } from './saveManager';
 
-function clampResolution(width: number, height: number, maxW: number, aspect: number): { width: number; height: number } {
-  if (width > maxW) {
-    width = maxW;
-    height = Math.max(320, Math.round(width / aspect / 2) * 2);
-  }
-  return { width, height };
-}
-
 export function resolveScreenSize(
   mode: ScreenRatioMode,
   containerW?: number,
@@ -21,50 +13,28 @@ export function resolveScreenSize(
   if (mode === '240x320') return { width: 240, height: 320 };
   if (mode === '320x240') return { width: 320, height: 240 };
 
-  const winW = Math.max(240, window.innerWidth || 1280);
-  const winH = Math.max(240, window.innerHeight || 720);
-  const isPortraitWin = winH > winW;
-
-  let targetW: number;
-  let targetH: number;
-  if (!isPortraitWin && containerW && containerH && containerW >= 240 && containerH >= 200) {
-    targetW = containerW;
-    targetH = containerH;
-  } else {
-    // Portrait shell uses modern phone landscape proportions for the top game screen
-    const scrW = window.screen?.width || winW;
-    const scrH = window.screen?.height || winH;
-    const scrLong = Math.max(scrW, scrH, winW, winH);
-    const scrShort = Math.max(240, Math.min(scrW, scrH));
-    const devRatio = Math.max(16 / 9, Math.min(2.16, scrLong / scrShort));
-    targetH = Math.min(winW, winH);
-    targetW = Math.round(targetH * devRatio);
-  }
-
-  const longSide = Math.max(targetW, targetH);
-  const shortSide = Math.min(targetW, targetH);
-  // Enforce landscape (width > height) matching modern phone & widescreen aspect ratios
-  const aspect = Math.max(1.55, Math.min(2.25, longSide / shortSide));
-
-  if (qualityMode === 'smooth') {
-    const isCoarse = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
-    const maxLogicalH = isCoarse || isPortraitWin ? 320 : 352;
-    const maxLogicalW = isCoarse || isPortraitWin ? 608 : 672;
-    const height = isCoarse || isPortraitWin
-      ? 320
-      : Math.min(maxLogicalH, Math.max(320, Math.round((320 + Math.max(0, shortSide - 540) * 0.1) / 2) * 2));
-    const width = Math.round((height * aspect) / 2) * 2;
-    return clampResolution(width, height, maxLogicalW, aspect);
-  }
-
-  // Higher display/viewport resolution -> larger logical canvas -> wider visible map FOV
+  const width = containerW && containerW > 0 ? containerW : window.innerWidth || 1280;
+  const height = containerH && containerH > 0 ? containerH : window.innerHeight || 720;
+  const portrait = height > width;
+  const shortSide = Math.min(width, height);
+  const aspect = Math.max(width, height) / shortSide;
+  const hd = qualityMode === 'hd';
+  const coarse = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
   const dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
-  const effShort = shortSide * (dpr > 1 ? 1 + (dpr - 1) * 0.25 : 1);
-  const rawH = Math.round(320 + Math.max(0, effShort - 360) * 0.16);
-  const maxLogicalH = aspect > 2.0 ? 384 : 416;
-  const height = Math.max(320, Math.min(maxLogicalH, Math.round(rawH / 2) * 2));
-  const width = Math.round((height * aspect) / 2) * 2;
-  return clampResolution(width, height, 800, aspect);
+  const hdExtra = hd ? Math.max(0, shortSide * (1 + (dpr - 1) * 0.25) - 360) * 0.16 : 0;
+  const landscapeShortLimit = hd ? 416 : coarse ? 320 : 352;
+  const desiredShort = portrait
+    ? 240 + hdExtra
+    : Math.min(landscapeShortLimit, 320 + Math.max(0, shortSide - 540) * 0.1 + hdExtra);
+  // Leave enough space for native panels and keep the terrain buffer bounded.
+  const maxLong = portrait ? 640 : hd ? 800 : 720;
+  const pixelBudget = hd ? 310_000 : coarse ? 200_000 : 235_000;
+  const even = (value: number) => Math.round(value / 2) * 2;
+  const logicalShort = even(Math.max(240, Math.min(desiredShort, maxLong / aspect, Math.sqrt(pixelBudget / aspect))));
+  const logicalLong = even(Math.min(maxLong, logicalShort * aspect));
+  return portrait
+    ? { width: logicalShort, height: logicalLong }
+    : { width: logicalLong, height: logicalShort };
 }
 
 export interface RuntimeOptions {
